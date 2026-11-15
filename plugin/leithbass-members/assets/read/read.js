@@ -150,7 +150,8 @@
 			t += per ? per * span : tt; nBars += span;
 		});
 		var lastBar = order.length ? (per || 0) : 0;
-		return { events: events, total: t, bars: nBars, per: per || (t / Math.max(1, nBars)), unit: time ? M.beatUnit(time) : 1, barStarts: barStarts, lastBar: lastBar };
+		return { events: events, total: t, bars: nBars, per: per || (t / Math.max(1, nBars)), unit: time ? M.beatUnit(time) : 1, barStarts: barStarts, lastBar: lastBar,
+			groups: time && M.beatGroups && M.beatUnit(time) === 0.5 ? M.beatGroups(time) : null };
 	}
 
 	/* A click, drawn into a buffer: a count-in bar and then the beat, accented at the bar.
@@ -165,6 +166,12 @@
 		var unit = tl.unit, b, u;
 		for (b = 0; b < countBars + tl.bars; b++) {
 			if (b >= countBars && !clickOn) { continue; }
+			// an odd metre in quavers (seven eight) clicks every quaver, softly inside each group
+			if (tl.groups) {
+				var g0 = 0;
+				tl.groups.forEach(function (g) { for (var v = 0; v < g - 1e-6; v += 0.5) { blip(b * barSec + (g0 + v) * beatSec, g0 + v === 0, v > 0); } g0 += g; });
+				continue;
+			}
 			for (u = 0; u < tl.per - 1e-6; u += unit) { blip(b * barSec + u * beatSec, u === 0, false); }
 			// in six eight the quavers inside each beat tick softly too
 			if (unit === 1.5) { for (u = 0.5; u < tl.per; u += 0.5) { if (Math.abs(u % 1.5) > 1e-6) { blip(b * barSec + u * beatSec, false, true); } } }
@@ -176,7 +183,8 @@
 	   Before the first symbol (a bar or two of rest to start) the band plays the first chord. */
 	function chordTrack(tl) {
 		var segs = [];
-		tl.events.forEach(function (ev) { if (ev.sym) { var c = M.parseSymbol(ev.sym); if (c) { segs.push({ at: ev.at, chord: c }); } } });
+		// N.C. (no chord) stops the keys until the next symbol (1.14.0)
+		tl.events.forEach(function (ev) { if (ev.sym) { var c = /^N\.?C\.?$/i.test(ev.sym) ? null : M.parseSymbol(ev.sym); if (c || /^N\.?C/i.test(ev.sym)) { segs.push({ at: ev.at, chord: c }); } } });
 		if (segs.length) { segs[0].at = 0; }
 		return function (q) { var hit = null; for (var k = 0; k < segs.length; k++) { if (segs[k].at <= q + 1e-6) { hit = segs[k].chord; } else { break; } } return hit; };
 	}
@@ -223,7 +231,7 @@
 	}
 	// The drummer: the house band's loop for the style, laid end to end for the piece after the count,
 	// with only the first beat of the loop on the last bar (the band stops together on one).
-	function drumPart(cc, feel, tl, barSec, countBars) {
+	function drumPart(cc, feel, tl, barSec, countBars, at) {
 		var kits = HE.synth.kitsFor(feel), kit = kits.filter(function (id) { return HE.synth.usable(id); })[0] || (feel === 'Swing' || feel === 'Bossa' ? '808' : '909');
 		var round = { bpm: 240 / barSec, feel: feel, drum: { source: 'synth', kit: kit, groove: 0 } };
 		return Promise.resolve(HE.synth.drums(round, cc)).then(function (p) {
@@ -235,11 +243,13 @@
 			for (var ch = 0; ch < src.numberOfChannels; ch++) {
 				var from = src.getChannelData(ch), to = out.getChannelData(ch);
 				for (var b = 0; b < tl.bars; b++) {
-					var at = (countBars + b) * bar, off = (b * bar) % loop, n = b === tl.bars - 1 ? Math.round(bar / 4) : bar, fade = b === tl.bars - 1 ? Math.round(0.4 * rate) : 0;
+					// the drummer stops for a bar of N.C., as the band does
+					if (at && !at(b * tl.per + 0.01)) { continue; }
+					var at0 = (countBars + b) * bar, off = (b * bar) % loop, n = b === tl.bars - 1 ? Math.round(bar / 4) : bar, fade = b === tl.bars - 1 ? Math.round(0.4 * rate) : 0;
 					if (b === tl.bars - 1) { off = 0; }
-					for (var k = 0; k < n + fade && lead + off + k < from.length && at + k < total; k++) {
+					for (var k = 0; k < n + fade && lead + off + k < from.length && at0 + k < total; k++) {
 						var g = k < n ? 1 : 1 - (k - n) / fade;
-						to[at + k] += from[lead + ((off + k) % loop)] * g;
+						to[at0 + k] += from[lead + ((off + k) % loop)] * g;
 					}
 				}
 			}
@@ -290,7 +300,8 @@
 		var round = { tag: 'read', bpm: roundBpm, bars: countBars + tl.bars };
 		var spec = { bpm: roundBpm, bars: countBars + tl.bars, parts: [{ inst: SET.voice, strikes: strikes }] };
 		// the band: keys on the chord symbols and, in four four, the drummer in the style's feel
-		var band = !!o.band, drums = band && o.feel && tl.per === 4;
+		// the drummer plays four four and cut time, and six eight with its own feel (1.14.0)
+		var band = !!o.band, drums = band && o.feel && (tl.per === 4 || (time === '6/8' && HE.kit && HE.kit.feel(o.feel)));
 		var keys = band ? compStrikes(tl, o.comp || 'held', countBars, specBeat) : [];
 		var upper = [];
 		if (o.upper) {
@@ -307,7 +318,7 @@
 				var jobs = [Promise.resolve(clickBuffer(cc, tl, beatSec, countBars, o.click !== false && !drums))];
 				if (strikes.length) { jobs.push(HE.synth.score(spec, cc).then(function (p) { return { name: 'bass', buffer: p.buffer, lead: 0, length: p.length, gain: p.gain }; })); }
 				if (keys.length || upper.length) { jobs.push(HE.synth.score(keysSpec, cc).then(function (p) { return { name: 'chords', buffer: p.buffer, lead: 0, length: p.length, gain: p.gain }; }, function () { return null; })); }
-				if (drums) { jobs.push(drumPart(cc, o.feel, tl, barSec, countBars)); }
+				if (drums) { jobs.push(drumPart(cc, o.feel, tl, barSec, countBars, chordTrack(tl))); }
 				return Promise.all(jobs).then(function (got) { return got.filter(Boolean); });
 			}
 		};
@@ -421,9 +432,26 @@
 				html = FG.keys(extend(fig.spec, { width: Math.min(w, 640) })) + cap;
 			} else if (fig.type === 'circle') {
 				html = '<div class="rd-circle-box">' + FG.circle(extend(fig.spec, { size: Math.min(w, 420) })) + '</div>' + cap;
+			} else if (fig.type === 'path') {
+				html = pathFigure(fig.spec) + cap;
 			}
 			f.innerHTML = html;
 		});
+	}
+	/* The path (1.14.0): the twelve Sight read levels, drawn from this player's own record. Passed is the
+	   house rule (four clean of the last five, on two days); "here" is the first level not passed. */
+	function pathFigure(spec) {
+		var drill = spec.drill || 'sight', lv = RD.path(REC.log, drill), here = lv.filter(function (x) { return x.state === 'here'; })[0];
+		var word = { passed: 'Passed', here: 'You are here', ahead: '' };
+		var rows = lv.map(function (x) {
+			var tap = x.rhythm ? '<span class="rd-path-tap' + (x.rhythmPassed ? ' is-passed' : '') + '">Tap it ' + x.rhythm.join(' and ') + (x.rhythmPassed ? ' ✓' : '') + '</span>' : '';
+			var tried = x.tries ? '<span class="rd-path-tried">' + x.clean + ' of the last ' + Math.min(5, x.tries) + ' clean</span>' : '';
+			return '<li class="rd-path-' + x.state + '"><button type="button" class="rd-path-go" data-dojo="' + esc(JSON.stringify({ drill: drill, level: x.n })) + '">' +
+				'<b class="rd-path-n">' + x.n + '</b><span class="rd-path-name">' + esc(x.name) + '</span>' +
+				(word[x.state] ? '<span class="rd-path-state">' + word[x.state] + '</span>' : '') + tried + tap + '</button></li>';
+		}).join('');
+		var passed = lv.filter(function (x) { return x.state === 'passed'; }).length;
+		return '<div class="rd-path"><p class="he-small rd-path-sum">' + (passed ? passed + ' of ' + lv.length + ' levels passed' + (here ? '. Next: level ' + here.n + '.' : '. All of them.') : 'No levels passed yet: start at level 1.') + '</p><ol class="rd-path-list">' + rows + '</ol></div>';
 	}
 	function stringIndex(name, strings) { var tun = M.strings(strings); for (var k = 0; k < tun.length; k++) { if (M.parse(tun[k]).L === name) { return k; } } return -1; }
 	function neckFor(spec, w) {
@@ -440,7 +468,8 @@
 	$('view-guide').addEventListener('click', function (e) {
 		var b = e.target.closest('[data-go], [data-play], [data-dojo], [data-fb]');
 		if (!b) { return; }
-		if (b.hasAttribute('data-go')) { var id = b.getAttribute('data-go'); go('guide' + (id ? '/' + id : '')); return; }
+		// (a page's links to other pages are anchors, so they work without the script too; here they keep the route)
+		if (b.hasAttribute('data-go')) { e.preventDefault(); var id = b.getAttribute('data-go'); go('guide' + (id ? '/' + id : '')); return; }
 		if (b.hasAttribute('data-dojo')) { var o = {}; try { o = JSON.parse(b.getAttribute('data-dojo')); } catch (x) { /* a plain button */ } openDojoFrom(o); return; }
 		if (b.hasAttribute('data-fb')) { var sf = b.getAttribute('data-fb').split(','); Sound.note(M.atFret(+sf[0], +sf[1], { strings: SET.strings })); return; }
 		if (b.hasAttribute('data-play')) {
@@ -475,6 +504,8 @@
 	});
 
 	function openDojoFrom(o) {
+		// the Map, and Where am I? (which starts from the Map), aren't drills (1.14.0)
+		if (o.drill === 'map') { S.plan = null; S.q = null; SET.strand = 'map'; save(); if (o.where) { show('dojo'); setStrand('map', true); startSweep(); } else { go('dojo/map'); } return; }
 		var drill = o.drill || 'name', strand = RD.DRILLS[drill] ? RD.DRILLS[drill].strand : 'notes';
 		if (o.set) { SET.notes.set = o.set; }
 		if (o.accidentals) { SET.notes.accidentals = o.accidentals; } else if (o.set) { SET.notes.accidentals = 'none'; }
@@ -609,7 +640,7 @@
 			commit = '<button type="button" class="he-btn" data-act="check" ' + (S.placed == null ? 'disabled' : '') + '>Check</button>' + showBtn;
 		} else if (d === 'play') {
 			card = '<div class="rd-score" id="rd-score">' + lineSvg(q, w) + '</div>';
-			ask = head('Play it on your bass', 'At your own pace: the next note lights up when you get one right. Eyes on the page.') +
+			ask = head('Play it on your bass', q.clef === 'treble' ? 'Treble clef: play it an octave lower than written, where a tune lies on the bass (the bottom line’s E is the D string’s 2nd fret). The next note lights up when you get one right.' : 'At your own pace: the next note lights up when you get one right. Eyes on the page.') +
 				'<div class="he-togs" role="group" aria-label="How to answer">' + [['tap', 'Tap the neck'], ['mic', 'Play it (microphone)']].map(function (v) { return '<button type="button" class="he-tog" data-via="' + v[0] + '" aria-pressed="' + (SET.playVia === v[0]) + '">' + v[1] + '</button>'; }).join('') + '</div>' +
 				(SET.playVia === 'mic' ? micPanel() : '<div class="rd-neck rd-neck-ask" id="rd-neck">' + BASS.fretboard({ strings: SET.strings, from: 0, to: SET.maxFret, marks: [], tap: true, width: w }) + '</div>');
 			commit = '<button type="button" class="he-btn is-quiet" data-act="new">New line</button>';
@@ -671,7 +702,7 @@
 
 	function head(h, small) { return '<div class="he-ask-head"><h2 class="he-h">' + esc(h) + '</h2>' + (small ? '<p class="he-small">' + esc(small) + '</p>' : '') + '</div>'; }
 	function ordinal(n) { var s = ['th', 'st', 'nd', 'rd']; var v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
-	function timeName(t) { return t === '6/8' ? 'six eight' : t === '3/4' ? 'three four' : 'four four'; }
+	function timeName(t) { return { '6/8': 'six eight', '3/4': 'three four', '12/8': 'twelve eight', 'C|': 'cut time', '5/4': 'five four', '7/8': 'seven eight', '2/4': 'two four' }[t] || 'four four'; }
 
 	function noteCard(q, mark) {
 		var spec = q.grand ? { clef: 'grand', notes: { treble: q.clef === 'treble' ? q.pitch + '/w' : '', bass: q.clef === 'bass' ? q.pitch + '/w' : '' }, time: null, key: q.key, width: 300, scale: 1.1, final: false, mark: mark }
@@ -713,7 +744,7 @@
 		var mark = {};
 		(S.lineMarks || []).forEach(function (m, k) { if (m) { mark[k] = m; } });
 		if (S.phase === 'ask') { mark[S.lineAt] = 'cur'; }
-		return ST.render({ notes: q.notes, time: null, key: q.key, width: w, scale: 1.1, mark: mark, final: false, maxBars: 1 }).svg;
+		return ST.render({ notes: q.notes, clef: q.clef || 'bass', time: null, key: q.key, width: w, scale: 1.1, mark: mark, final: false, maxBars: 1 }).svg;
 	}
 	/* Write the rhythm: the bar as written so far (an empty bar to start), and the pieces to build it from */
 	function builtBeats() { return (S.built || []).reduce(function (a, k) { return a + RD.CELLS[k].b; }, 0); }
@@ -988,7 +1019,8 @@
 	function lightLine() { var el = $('score'); if (el) { el.innerHTML = lineSvg(S.q, boxWidth(el)); } }
 	function playNote(soundingMidi, via) {
 		var q = S.q; if (!q || q.drill !== 'play' || S.phase !== 'ask') { return; }
-		var want = q.line[S.lineAt];
+		// from the treble clef the note played is an octave below the note written (q.play)
+		var want = q.play ? q.play[S.lineAt] : q.line[S.lineAt];
 		var hit = RD.heardMatches(want, soundingMidi);
 		S.lineMarks = S.lineMarks || [];
 		if (!hit.ok) {
@@ -1263,12 +1295,16 @@
 
 	/* ---------- the side: in play, the set up, the record ---------- */
 
+	// a level's place on the path, beside its name in the list: passed, or where you are
+	function levelMark(x) { return !x ? '' : x.state === 'passed' ? '<i class="rd-lv-mark is-passed" aria-label="passed">✓</i>' : x.state === 'here' && REC.log.length ? '<i class="rd-lv-mark is-here" aria-label="you are here">●</i>' : ''; }
+	function levelKey() { return REC.log.length ? '<p class="he-small">✓ passed: four clean of your last five, on two different days. ● where you are.</p>' : ''; }
 	function tog(attr, value, label, on) { return '<button type="button" class="he-tog" ' + attr + '="' + esc(value) + '" aria-pressed="' + !!on + '">' + label + '</button>'; }
 	function renderSide() {
 		var d = S.strand === 'map' ? 'map' : currentDrill(), html = '';
 		if (S.plan) { html = '<p class="he-small">' + (S.plan.kind === 'today' ? 'Today’s set is chosen from your record. Pick a strand above to choose for yourself.' : 'Every natural note on your neck, once each.') + '</p>'; }
 		else if (d === 'name' || d === 'find' || d === 'write' || d === 'play' || d === 'map') {
-			var sets = RD.NOTE_SETS.filter(function (s) { return (d === 'name' || s.clef === 'bass') && (!s.strings || SET.strings >= s.strings); });
+			// Name it reads every clef; Play it also reads treble (played an octave down, 1.14.0); the rest are bass clef
+			var sets = RD.NOTE_SETS.filter(function (s) { return (d === 'name' || s.clef === 'bass' || (d === 'play' && s.clef === 'treble')) && (!s.strings || SET.strings >= s.strings); });
 			html += '<div class="he-set"><p class="he-kicker">Notes</p><div class="he-togs">' + sets.map(function (s) { return tog('data-set', s.id, esc(s.name), SET.notes.set === s.id); }).join('') + '</div><p class="he-small">' + esc(RD.noteSet(SET.notes.set).about) + '</p></div>';
 			html += '<div class="he-set"><p class="he-kicker">Sharps and flats</p><div class="he-togs">' + tog('data-accs', 'none', 'None', SET.notes.accidentals === 'none' && !+SET.notes.key) + tog('data-accs', 'some', 'Some', SET.notes.accidentals === 'some' && !+SET.notes.key) + tog('data-accs', 'all', 'Every spelling', SET.notes.accidentals === 'all' && !+SET.notes.key) + '</div></div>';
 			var keys = []; for (var f = -5; f <= 5; f++) { keys.push(f); }
@@ -1277,13 +1313,16 @@
 			if (d === 'play') { html += '<div class="he-set"><p class="he-kicker">Notes in a line</p><div class="he-togs">' + [4, 6, 8, 12].map(function (n) { return tog('data-len', n, n, SET.playLen === n); }).join('') + '</div></div>'; }
 		} else if (d === 'tap' || d === 'hear' || d === 'rwrite') {
 			var lv = d === 'tap' ? SET.tap.level : d === 'rwrite' ? SET.rwrite.level : SET.hear.level;
-			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.RHYTHM.map(function (R) { return tog('data-level', R.n, '<b>' + R.n + '</b><span>' + esc(R.name) + '</span>', lv === R.n); }).join('') + '</div><p class="he-small">' + esc(RD.RHYTHM[lv - 1].about) + '</p></div>';
+			var rp = RD.path(REC.log, 'tap');
+			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.RHYTHM.map(function (R) { return tog('data-level', R.n, '<b>' + R.n + '</b><span>' + esc(R.name) + levelMark(rp[R.n - 1]) + '</span>', lv === R.n); }).join('') + '</div><p class="he-small">' + esc(RD.RHYTHM[lv - 1].about) + '</p>' + levelKey() + '</div>';
 			if (d === 'tap') { html += '<div class="he-set"><p class="he-kicker">Bars</p><div class="he-togs">' + [1, 2, 4].map(function (n) { return tog('data-bars', n, n, SET.tap.bars === n); }).join('') + '</div></div>'; }
 		} else if (d === 'sight') {
-			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.SIGHT.map(function (L) { return tog('data-level', L.n, '<b>' + L.n + '</b><span>' + esc(L.name) + '</span>', SET.sight.level === L.n); }).join('') + '</div></div>';
+			var sp = RD.path(REC.log, 'sight');
+			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.SIGHT.map(function (L) { return tog('data-level', L.n, '<b>' + L.n + '</b><span>' + esc(L.name) + levelMark(sp[L.n - 1]) + '</span>', SET.sight.level === L.n); }).join('') + '</div>' + levelKey() + '</div>';
 			html += '<div class="he-set"><p class="he-kicker">Time to look first</p><div class="he-togs">' + [5, 10, 20].map(function (n) { return tog('data-look', n, n + ' s', SET.sight.look === n); }).join('') + '</div></div>';
 		} else if (d === 'band') {
-			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.BASS.map(function (L) { return tog('data-level', L.n, '<b>' + L.n + '</b><span>' + esc(L.name) + '</span>', SET.band.level === L.n); }).join('') + '</div></div>';
+			var bp = RD.path(REC.log, 'band');
+			html += '<div class="he-set"><p class="he-kicker">Level</p><div class="rd-levels">' + RD.BASS.map(function (L) { return tog('data-level', L.n, '<b>' + L.n + '</b><span>' + esc(L.name) + levelMark(bp[L.n - 1]) + '</span>', SET.band.level === L.n); }).join('') + '</div>' + levelKey() + '</div>';
 			html += '<div class="he-set"><p class="he-kicker">Time to look first</p><div class="he-togs">' + [5, 10, 20].map(function (n) { return tog('data-look', n, n + ' s', SET.band.look === n); }).join('') + '</div></div>';
 		} else if (d === 'key') {
 			html += '<div class="he-set"><p class="he-kicker">Keys up to</p><div class="he-togs">' + [2, 4, 7].map(function (n) { return tog('data-krange', n, n + ' sharps or flats', SET.key.range === n); }).join('') + '</div></div>';
@@ -1318,9 +1357,10 @@
 		var rhythm = by('tap').filter(function (r) { return r.recognised; }).map(function (r) { return +r.item.slice(1); });
 		var sight = by('sight').filter(function (r) { return r.recognised; }).map(function (r) { return +r.item.slice(1); });
 		var withBand = by('band').filter(function (r) { return r.recognised; }).map(function (r) { return +r.item.slice(1); });
+		var sightPassed = RD.path(REC.log, 'sight').filter(function (x) { return x.state === 'passed'; }).length;
 		var today = REC.log.filter(function (e) { return Date.now() - e.t < 864e5; }).length;
 		var html = '<dl class="he-tiles"><div><dt>Answered</dt><dd>' + REC.log.length + '</dd></div><div><dt>Today</dt><dd>' + today + '</dd></div><div><dt>Recognised</dt><dd>' + notesKnown + '</dd></div><div><dt>Immediate</dt><dd>' + imm + '</dd></div></dl>' +
-			'<p class="he-small">' + (REC.log.length ? 'Rhythm level reached: ' + (rhythm.length ? Math.max.apply(null, rhythm) : 'none yet') + ' · sight reading level: ' + (sight.length ? Math.max.apply(null, sight) : 'none yet') + ' · with the band: ' + (withBand.length ? Math.max.apply(null, withBand) : 'none yet') + '.' : 'Nothing here yet. Every answer is timed and kept, and a note is recognised once you have it right first time four times in five, on two different days. It is immediate when it is quick as well.') + '</p>';
+			'<p class="he-small">' + (REC.log.length ? 'Rhythm level reached: ' + (rhythm.length ? Math.max.apply(null, rhythm) : 'none yet') + ' · sight reading level: ' + (sight.length ? Math.max.apply(null, sight) : 'none yet') + ' · with the band: ' + (withBand.length ? Math.max.apply(null, withBand) : 'none yet') + '. The path: ' + sightPassed + ' of ' + RD.SIGHT.length + ' levels passed.' : 'Nothing here yet. Every answer is timed and kept, and a note is recognised once you have it right first time four times in five, on two different days. It is immediate when it is quick as well.') + '</p>';
 		if (MEMBER) {
 			html += '<p class="he-commit"><button type="button" class="he-btn is-quiet" data-act="diary"' + (SIT.count ? '' : ' disabled') + '>Add it to my practice diary</button></p><p class="he-small" id="rd-diary-note"></p>' +
 				'<label class="he-switch"><input type="checkbox" id="rd-share"' + (REC.share ? ' checked' : '') + '><span>Share my record with Jack</span></label><p class="he-small">' + (REC.share ? 'Jack can see your Map and what you miss, so sessions can go straight to it.' : 'Your record is yours. Switch this on and Jack can see it too.') + '</p>';

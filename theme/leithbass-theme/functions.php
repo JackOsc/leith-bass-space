@@ -7,7 +7,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'LEITHBASS_VERSION', '3.20.0' );
+define( 'LEITHBASS_VERSION', '3.21.0' );
 
 /* -------------------------------------------------------------------------
  * Site-wide constants — edit these in one place.
@@ -1174,12 +1174,29 @@ function leithbass_migrate_dojo_and_metronome_copy() {
 }
 
 /**
+ * 3.21.0 content migration: the Read page's list of parts says what plugin 1.14.0 added (fifteen rhythm
+ * levels, the path, charts with the band, up the neck, the treble clef in Play it). Saved wording that
+ * still matches the 3.20.0 default is cleared, so the new default shows; anything edited by hand stays.
+ */
+function leithbass_migrate_read_copy() {
+	$retired = array(
+		'read_points' => 'The Guide: the bass clef, ledger lines, the open strings and first position; every rhythm from semibreves to triplets; repeats and roadmaps; sharps, flats and keys; the treble clef and the piano score; intervals, chords and sight reading.' . "\n" . 'Notes and the neck: name a note on the stave, write one from the neck, find it on your bass, and play a line at your own pace (tap the neck, or play it into the microphone).' . "\n" . 'Rhythm: tap a rhythm in time over a click and see every note marked on time, early, late or missed, or pick out a bar you hear. Twelve levels.' . "\n" . 'Sight reading: short pieces in twelve levels and bass lines with the band, with time to look first and a bar of clicks, then straight through without stopping.' . "\n" . 'Keys, intervals and chords: read them on the stave, then see them on the neck.' . "\n" . 'The Map: every note on your neck, and how well you know it. Most of us have a patch that is slow. The Map finds yours.',
+	);
+	foreach ( $retired as $key => $old ) {
+		$mod = get_theme_mod( 'leithbass_' . $key, null );
+		if ( null !== $mod && leithbass_migration_plain( $mod ) === leithbass_migration_plain( $old ) ) {
+			remove_theme_mod( 'leithbass_' . $key );
+		}
+	}
+}
+
+/**
  * Content migrations run in order on the first admin page load after new files
  * are in place. A fresh install has no saved wording, so they are no-ops there.
  */
 add_action( 'admin_init', function () {
 	$done = (string) get_option( 'leithbass_content_migration', '0' );
-	if ( version_compare( $done, '3.20.0', '>=' ) ) { return; }
+	if ( version_compare( $done, '3.21.0', '>=' ) ) { return; }
 
 	if ( version_compare( $done, '3.4.0', '<' ) ) { leithbass_migrate_intro_copy(); }
 	if ( version_compare( $done, '3.5.0', '<' ) ) { leithbass_migrate_single_space(); }
@@ -1192,8 +1209,9 @@ add_action( 'admin_init', function () {
 	if ( version_compare( $done, '3.16.0', '<' ) ) { leithbass_migrate_harmonic_key_copy(); }
 	if ( version_compare( $done, '3.17.0', '<' ) ) { leithbass_migrate_ear_training_copy(); }
 	if ( version_compare( $done, '3.20.0', '<' ) ) { leithbass_migrate_dojo_and_metronome_copy(); }
+	if ( version_compare( $done, '3.21.0', '<' ) ) { leithbass_migrate_read_copy(); }
 
-	update_option( 'leithbass_content_migration', '3.20.0' );
+	update_option( 'leithbass_content_migration', '3.21.0' );
 }, 5 );
 
 /**

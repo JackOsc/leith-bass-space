@@ -133,7 +133,23 @@
 			] }
 	];
 	var FEEL = {};
+	/*
+	 * Feels in other metres (1.14.0). They are looked up by name like the others, but kept out of
+	 * FEELS, so they never turn up in the metronome's, Elements' or Ear Training's lists of feels,
+	 * which are all four four. A round in one of these sets its bpm so that 240 / bpm is the length
+	 * of its own bar (Read does), and the grid divides that bar.
+	 *   Six eight: twelve steps to the bar, so a quaver is two steps and the second beat starts at 6.
+	 */
+	var METER_FEELS = [
+		{ name: 'Six eight', grid: 12, loose: 4, meter: '6/8', kits: ['brushes', 'studio', 'tight', 'rock'], fills: ['none'],
+			grooves: [
+				{ h: twice('x.m.m. x.m.m.'), k: P('X..... ...... | X..... ....m.'), x: twice('...... X.....') },
+				{ R: twice('x.m.m. x.m.m.'), p: twice('...... x.....'), k: P('X..... ....m. | X..... ......'), s: twice('...... X.....') },
+				{ w: twice('x.x.x. x.x.x.'), k: twice('X..... ......'), x: P('...... X..... | ...... X...m.') }
+			] }
+	];
 	FEELS.forEach(function (f) { FEEL[f.name] = f; });
+	METER_FEELS.forEach(function (f) { FEEL[f.name] = f; });
 
 	// A fill takes over the end of bar four: "from" is the step it starts on,
 	// and its tracks are written from there to the bar line.

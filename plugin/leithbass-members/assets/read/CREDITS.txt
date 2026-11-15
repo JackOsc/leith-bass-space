@@ -4,7 +4,7 @@ The music symbols in rd-glyphs.js are outlines from the Bravura font,
 Copyright (c) 2015, Steinberg Media Technologies GmbH (http://www.steinberg.net/),
 with Reserved Font Name "Bravura". Bravura is licensed under the SIL Open Font
 License, Version 1.1 (http://scripts.sil.org/OFL). The outlines were taken from
-the copy in VexFlow 4.2.5 (MIT licence) and converted by claude/read-build-glyphs.py.
+the copy in VexFlow 4.2.5 (MIT licence) and converted by tools/read-build-glyphs.py (in the repository). 1.14.0 added the three diamond noteheads for harmonics.
 They are the same font lbs-bass.js uses.
 
 The course text, the exercises and the code were written for The Leith Bass Space.

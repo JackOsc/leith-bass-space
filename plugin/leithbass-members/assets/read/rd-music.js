@@ -298,6 +298,24 @@
     if (time.d === 2) return 2;
     return 1;
   }
+  /* How the beats of an odd metre are grouped, in quarter-note beats from the top of the bar, for
+     beaming and the click: seven eight is 2+2+3 quavers, five eight 2+3, five four 3+2. Null when
+     the beat itself is the group (two, three and four four, six eight, cut time). (1.14.0) */
+  function beatGroups(time) {
+    var t = parseTime(time);
+    if (!t) return null;
+    var q = [];
+    if (t.d === 8 && t.n % 3 !== 0 && t.n > 3) {
+      // quavers in twos, with the three at the end
+      var left = t.n;
+      while (left > 3) { q.push(2); left -= 2; }
+      if (left === 3) q.push(3); else if (left) q[q.length - 1] += left;
+      return q.map(function (n) { return n / 2; });
+    }
+    if (t.d === 4 && t.n === 5) return [3, 2];
+    if (t.d === 4 && t.n === 7) return [4, 3];
+    return null;
+  }
 
   /* ---------- the notation string ----------
      A small text format for writing music quickly, used by the Guide's figures and by
@@ -325,12 +343,22 @@
        %             this bar repeats the one before (the simile sign)
        E2/16x        a ghost note (an x head: muted, more feel than pitch)
        E2/q%         a slide from this note into the next
+     1.14.0 added:
+       T/q           a plain slash with no stem: "play time" for a beat, the notes and rhythm yours
+       E2/q@         a fermata (pause) over the note, rest or slash
+       E4/qo         a harmonic (a diamond head)
+       E2/8:T  E3/8:P   slap marks over the note: thumb, pop
+       !<  !>  !.    a crescendo or diminuendo wedge from the next note, to the next dynamic or !.
+       !8va ... !loco    the notes between are written an octave lower under an 8va line. Write
+                     the pitch that is played (G4); the stave shows it an octave down, the TAB
+                     and the sound stay where the note is played
   */
   function parseNotes(src) {
     var toks = String(src || '').trim().split(/\s+/).filter(Boolean);
     var bars = [{ items: [], start: null, end: null, marks: [], volta: null }];
     var cur = bars[0];
     var lastDur = 'q', lastDots = 0, tup = null, tupId = 0, slurOpen = false, pendingSym = null, pendingDyn = null;
+    var pendingHair = null, pendingHairEnd = false, ottava = false;
     function newBar(endType) {
       cur.end = endType;
       cur = { items: [], start: null, end: null, marks: [], volta: null };
@@ -356,6 +384,10 @@
       }
       if (t.charAt(0) === '@') { cur.marks.push(t.slice(1).toLowerCase()); continue; }
       if (t.charAt(0) === '"') { pendingSym = t.replace(/^"|"$/g, '').replace(/_/g, ' '); continue; }
+      if (t === '!<' || t === '!>') { pendingHair = t === '!<' ? 'cresc' : 'dim'; continue; }
+      if (t === '!.') { pendingHairEnd = true; continue; }
+      if (t === '!8va') { ottava = true; continue; }
+      if (t === '!loco') { ottava = false; continue; }
       if (/^![a-z]+$/.test(t)) { pendingDyn = t.slice(1); continue; }
       if (/^\{\d+$/.test(t)) { tup = { n: parseInt(t.slice(1), 10), inSpaceOf: parseInt(t.slice(1), 10) === 3 ? 2 : 4, id: ++tupId }; continue; }
       if (t === '}') { tup = null; continue; }
@@ -364,16 +396,20 @@
       if (t.charAt(t.length - 1) === ')') { slurEnd = true; t = t.slice(0, -1); }
       var text = null, ti = t.indexOf('^');
       if (ti >= 0) { text = t.slice(ti + 1).replace(/_/g, ' '); t = t.slice(0, ti); }
+      // slap marks come last of all (E2/8=E0:T)
+      var slap = null, sm = /:([TP])$/.exec(t);
+      if (sm) { slap = sm[1]; t = t.slice(0, -2); }
       var pos = null, pi = t.indexOf('=');
       if (pi >= 0) { var pm = /^([BEADGC])(\d+)$/.exec(t.slice(pi + 1)); if (pm) pos = { s: pm[1], f: parseInt(pm[2], 10) }; t = t.slice(0, pi); }
       var art = [];
-      while (/[>*\-!~x%]$/.test(t)) {
+      while (/[>*\-!~x%@o]$/.test(t)) {
         var c = t.charAt(t.length - 1);
-        art.push(c === '>' ? 'accent' : c === '*' ? 'staccato' : c === '-' ? 'tenuto' : c === '!' ? 'courtesy' : c === 'x' ? 'ghost' : c === '%' ? 'slide' : 'tie');
+        art.push(c === '>' ? 'accent' : c === '*' ? 'staccato' : c === '-' ? 'tenuto' : c === '!' ? 'courtesy' : c === 'x' ? 'ghost' : c === '%' ? 'slide' : c === '@' ? 'fermata' : c === 'o' ? 'harmonic' : 'tie');
         t = t.slice(0, -1);
       }
       var tie = art.indexOf('tie') >= 0, courtesy = art.indexOf('courtesy') >= 0, ghost = art.indexOf('ghost') >= 0, slide = art.indexOf('slide') >= 0;
-      art = art.filter(function (x) { return x !== 'tie' && x !== 'courtesy' && x !== 'ghost' && x !== 'slide'; });
+      var harmonic = art.indexOf('harmonic') >= 0;
+      art = art.filter(function (x) { return x !== 'tie' && x !== 'courtesy' && x !== 'ghost' && x !== 'slide' && x !== 'harmonic'; });
       var dm = /^(.*?)(?:\/(w|h|q|1|2|4|8|16|32)(\.{0,2}))?$/.exec(t);
       if (dm[2]) { dm[2] = { '1': 'w', '2': 'h', '4': 'q' }[dm[2]] || dm[2]; }
       var head = dm[1], dur = dm[2] || lastDur, dots = dm[2] ? dm[3].length : lastDots;
@@ -381,8 +417,12 @@
       var item = { dur: dur, dots: dots, tie: tie, art: art, text: text, pos: pos, tup: tup ? { n: tup.n, inSpaceOf: tup.inSpaceOf, id: tup.id } : null };
       if (ghost) { item.ghost = true; }
       if (slide) { item.slide = true; }
+      if (harmonic) { item.harmonic = true; }
+      if (slap) { item.slap = slap; }
+      if (ottava) { item.ottava = true; }
       if (head === 'r') { item.rest = true; }
       else if (head === 'S') { item.slash = true; item.pitches = []; }
+      else if (head === 'T') { item.slash = true; item.time = true; item.pitches = []; }
       else {
         item.pitches = head.split('+').map(function (p) { var q = parse(p); if (!q) throw new Error('Read: bad pitch "' + p + '" in "' + src + '"'); return str(q); });
         item.courtesy = courtesy;
@@ -391,6 +431,8 @@
       if (slurEnd && slurOpen) { item.slurEnd = true; slurOpen = false; }
       if (pendingSym) { item.sym = pendingSym; pendingSym = null; }
       if (pendingDyn) { item.dyn = pendingDyn; pendingDyn = null; }
+      if (pendingHair) { item.hairStart = pendingHair; pendingHair = null; }
+      if (pendingHairEnd) { item.hairEnd = true; pendingHairEnd = false; }
       item.beats = beats(dur, dots, item.tup);
       cur.items.push(item);
     }
@@ -507,7 +549,7 @@
     interval: interval, intervalName: intervalName, transpose: transpose, NUM_NAME: NUM_NAME,
     SCALES: SCALES, scale: scale, CHORDS: CHORDS, chord: chord, chordSymbol: chordSymbol, parseSymbol: parseSymbol,
     diatonicChords: diatonicChords, ROMAN: ROMAN,
-    DUR: DUR, DUR_NAME: DUR_NAME, beats: beats, parseTime: parseTime, barBeats: barBeats, beatUnit: beatUnit,
+    DUR: DUR, DUR_NAME: DUR_NAME, beats: beats, parseTime: parseTime, barBeats: barBeats, beatUnit: beatUnit, beatGroups: beatGroups,
     parseNotes: parseNotes, noteToken: noteToken,
     TUNINGS: TUNINGS, strings: strings, positions: positions, atFret: atFret, fingerLine: fingerLine,
     rangeOfNaturals: rangeOfNaturals, onLine: onLine, inStaff: inStaff, ledgerCount: ledgerCount

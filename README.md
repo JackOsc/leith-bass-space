@@ -23,6 +23,12 @@ Nothing is launched by installing: each room has its own Launch tickbox in the t
 
     node tests/harmonic-elements-rules-test-1.13.js plugin/leithbass-members/assets/harmonic
     node tests/metronome-rules-test-1.13.js plugin/leithbass-members/assets
+    node tests/ear-training-rules-test.js plugin/leithbass-members/assets
+    node tests/read-rules-test.js plugin/leithbass-members/assets/read
+
+Read's Guide is built from its course text (kept in the Claude Project as `claude/read-course-text.md`):
+
+    python3 tools/read-build-guide.py read-course-text.md plugin/leithbass-members/assets/read/rd-guide.js
 
 ## House rules
 

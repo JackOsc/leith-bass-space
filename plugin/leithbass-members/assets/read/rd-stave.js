@@ -43,6 +43,10 @@
  *   spec.tempo     a number: a tempo mark (a crotchet = N, a dotted crotchet in compound time) over the first line
  *   spec.style     a word or two before the tempo mark ("Soul", "Medium swing")
  *
+ * 1.14.0 draws plain "play time" slashes (no stem), accents on rhythm slashes, fermatas,
+ * harmonics (diamond heads), slap marks (T and P over the notes), crescendo and diminuendo
+ * wedges, and 8va lines (the notes under one are drawn an octave below the pitch played).
+ *
  * The main part is the only part, or the bass part of a grand staff.
  * Each of result.notes is {i, x, y, sys, bar, t, beats, rest, pitches, string, fret}
  * in drawing units; result.scale turns them into CSS pixels at spec.width.
@@ -90,6 +94,9 @@
 		var nominal = time ? M.barBeats(time) : null;
 		var unit = M.beatUnit(time) * (beamBy === 'half' && nominal && nominal % 2 === 0 && M.beatUnit(time) === 1 ? 2 : 1);
 		var items = [], gt = 0, prevState = {};
+		// an odd metre beams by its groups (seven eight: two, two, three quavers) rather than by the beat
+		var meterGroups = M.beatGroups && time && M.beatUnit(time) === 0.5 ? M.beatGroups(time) : null;
+		function groupOf(t) { var at = 0; for (var g = 0; g < meterGroups.length; g++) { at += meterGroups[g]; if (t < at - 1e-6) { return "g" + g; } } return "g" + meterGroups.length; }
 		bars.forEach(function (bar, bi) {
 			var t = 0, state = {}, altered = {};
 			bar.items.forEach(function (it) {
@@ -99,6 +106,8 @@
 				if (!it.rest && !it.slash) {
 					it.heads = it.pitches.map(function (ps) {
 						var p = M.parse(ps);
+						// under an 8va line the note is drawn an octave below the pitch that is played
+						if (it.ottava) { p = { L: p.L, a: p.a, step: p.step - 7 }; }
 						var cur = state[p.step] != null ? state[p.step] : (keyAcc[p.L] || 0);
 						var tiedIn = prev && prev.tie && prev.pitches && prev.pitches.indexOf(ps) >= 0;
 						var show = p.a !== cur && !tiedIn;
@@ -132,8 +141,8 @@
 		bars.forEach(function (bar) {
 			var run = null, key;
 			bar.items.forEach(function (it) {
-				var can = !it.rest && BEAMABLE[it.dur];
-				var k = it.tup ? 'tup' + it.tup.id : Math.floor((it.t + 1e-6) / unit);
+				var can = !it.rest && !it.time && BEAMABLE[it.dur];
+				var k = it.tup ? 'tup' + it.tup.id : meterGroups ? groupOf(it.t) : Math.floor((it.t + 1e-6) / unit);
 				if (can && run && key === k) { run.push(it); }
 				else { if (run && run.length > 1) { groups.push(run); } run = can ? [it] : null; key = k; }
 			});
@@ -379,16 +388,16 @@
 		// words, for anyone who can't see it
 		alt.push((grand ? 'Piano score, treble and bass clef' : clef === 'treble' ? 'Treble clef' : 'Bass clef') +
 			(key ? ', key signature of ' + M.keyList(key).length + (key > 0 ? ' sharp' : ' flat') + (Math.abs(key) > 1 ? 's' : '') : '') +
-			(tsig ? ', ' + (tsig.sym === 'C' ? 'common time' : tsig.n + ' ' + tsig.d) : '') + (tab ? ', with TAB' : '') + '.');
+			(tsig ? ', ' + (tsig.sym === 'C' ? 'common time' : tsig.sym === 'C|' ? 'cut time' : tsig.n + ' ' + tsig.d) : '') + (tab ? ', with TAB' : '') + '.');
 		var said = [];
 		main.items.forEach(function (it) {
 			if (it.i < 0) { return; }
 			var d = M.DUR_NAME[it.dur][0] + (it.dots ? ' (dotted)' : '');
 			if (it.rest) { said.push(d.replace('note', 'rest')); return; }
-			if (it.slash) { said.push('slash ' + d); return; }
+			if (it.slash) { said.push(it.time ? 'play time for ' + d.replace(' note', '') : 'slash ' + d + (it.art.indexOf('accent') >= 0 ? ', accented' : '')); return; }
 			var w = it.heads.map(function (h) { return M.pretty(h.p); }).join(' ');
 			var s = it.spots && it.spots[0] ? ' (' + it.spots[0].string + ' ' + (it.spots[0].f ? it.spots[0].f : 'open') + ')' : '';
-			said.push(w + s + ' ' + d + (it.tie ? ', tied' : ''));
+			said.push(w + s + ' ' + d + (it.harmonic ? ', harmonic' : '') + (it.slap ? (it.slap === 'T' ? ', thumb' : ', pop') : '') + (it.art.indexOf('fermata') >= 0 ? ', pause' : '') + (it.tie ? ', tied' : ''));
 		});
 		alt.push(said.join(', ') + '.');
 		var altText = spec.title || alt.join(' ');
@@ -458,7 +467,7 @@
 				beamGroup(pt, grp, ink);
 			});
 			// what is written above and below, gathered so each sits on its own row
-			var syms = [], dyns = [], texts = [], names = [], frets = [];
+			var syms = [], dyns = [], texts = [], names = [], frets = [], slaps = [];
 			barList.forEach(function (k, j) {
 				var bar0 = pt.bars[k], bxk = barX[j];
 				if (bar0.simile) { ink.add(glyph('repeat1Bar', (bxk.x0 + bxk.x1) / 2 - gw('repeat1Bar') / 2, 2 * SP)); return; }
@@ -473,6 +482,7 @@
 					var cxm = it.x + HEAD / 2;
 					if (it.sym) { syms.push({ x: it.x, s: it.sym }); }
 					if (it.dyn) { dyns.push({ x: it.x, s: it.dyn }); }
+					if (it.slap) { slaps.push({ x: it.x + HEAD / 2, s: it.slap }); }
 					if (isMain) {
 						var label = it.text != null ? it.text : spec.counts ? countOf(it, pt) : null;
 						if (label != null) { texts.push({ x: cxm, s: label, i: it.i }); }
@@ -494,6 +504,26 @@
 			drawTuplets(pt, barList, ink);
 			// room kept above and below for writing on the stave (spec.reserve: {lo, hi} as pitches)
 			if (spec.reserve && pt === main) { ink.add('', stepY(pt, M.step(spec.reserve.hi)) - 1.2 * SP, stepY(pt, M.step(spec.reserve.lo)) + 1.2 * SP); }
+			// an 8va line over each run of notes under one, on this line of music
+			var runs = [], run = null;
+			barList.forEach(function (k) { pt.bars[k].items.forEach(function (it) {
+				if (it.ottava && it.x != null && !it.rest) { if (!run) { run = []; runs.push(run); } run.push(it); }
+				else if (!it.ottava) { run = null; }
+			}); });
+			runs.forEach(function (rn) {
+				var hiY = 0;
+				rn.forEach(function (it) { hiY = Math.min(hiY, it.heads ? stepY(pt, it.hi) - 1.2 * SP : 0, it.stemTip != null ? it.stemTip - 0.4 * SP : 0); });
+				var oy = Math.min(-0.9 * SP, hiY, ink.lo - 0.4 * SP), ox0 = rn[0].x - 0.2 * SP, ox1 = rn[rn.length - 1].x + HEAD + 0.3 * SP;
+				var o = txt(ox0, oy, '8va', ' font-size="22" font-style="italic" font-weight="700" style="font-family:' + BODY + '"');
+				for (var dx = ox0 + 44; dx < ox1 - 8; dx += 16) { o += hline(dx, Math.min(dx + 8, ox1), oy - 7, 2); }
+				o += vline(ox1, oy - 8, oy + 8, 2);
+				ink.add(o, oy - 22, oy + 8);
+			});
+			// slap marks, T and P, on their own row over the notes
+			if (slaps.length) {
+				var tRow = Math.min(-0.8 * SP, ink.lo - 0.4 * SP);
+				slaps.forEach(function (sl) { ink.add(txt(sl.x, tRow, sl.s, ' text-anchor="middle" font-size="23" font-weight="700" style="font-family:' + BODY + '"'), tRow - 20, tRow + 2); });
+			}
 			// above the staff: roadmap marks, voltas, chord symbols
 			var top = Math.min(ink.lo, 0);
 			var markRow = Math.min(-1.6 * SP, top - 0.9 * SP);
@@ -546,9 +576,29 @@
 			// below: dynamics, counts, names, TAB
 			var staffHi = ink.hi;
 			var y = Math.max(4 * SP, ink.hi);
-			if (dyns.length) {
+			// crescendo and diminuendo wedges: from the note after !< or !>, to the next dynamic or !.
+			var wedges = [], here2 = {}, firstHere = null;
+			barList.forEach(function (k) { pt.bars[k].items.forEach(function (it) { here2[it.i] = it; if (!firstHere) { firstHere = it; } }); });
+			pt.items.forEach(function (it, n) {
+				if (!it.hairStart) { return; }
+				var e = n + 1;
+				while (e < pt.items.length && !pt.items[e].hairEnd && !pt.items[e].dyn) { e++; }
+				var last = e >= pt.items.length, end = pt.items[Math.min(e, pt.items.length - 1)];
+				var passes = firstHere && it.i < firstHere.i && end.i >= firstHere.i;
+				if (!here2[it.i] && !here2[end.i] && !passes) { return; }
+				var xa = here2[it.i] ? it.x : barX[0].x0 + 0.4 * SP;
+				var xb = !here2[end.i] ? right - 0.3 * SP : last ? end.x + HEAD + 0.6 * SP : end.dyn ? end.x - 0.4 * SP : end.x + HEAD;
+				if (xb > xa + 12) { wedges.push({ a: xa, b: xb, cresc: it.hairStart === 'cresc', open: !here2[end.i], cont: !here2[it.i] }); }
+			});
+			if (dyns.length || wedges.length) {
 				y += 1.9 * SP;
 				dyns.forEach(function (d) { ink.add(dynamic(d.s, d.x, y), y - SP, y + 4); });
+				wedges.forEach(function (w) {
+					// a wedge carried onto the next line starts (or ends) a little open, as engravers do
+					var wy = y - 0.35 * SP, h = 0.45 * SP, narrow = w.cresc ? w.a : w.b, wide = w.cresc ? w.b : w.a;
+					var hn = (w.cresc ? w.cont : w.open) ? h * 0.4 : 0;
+					ink.add('<path d="M' + r1(wide) + ' ' + r1(wy - h) + 'L' + r1(narrow) + ' ' + r1(wy - hn) + 'M' + r1(narrow) + ' ' + r1(wy + hn) + 'L' + r1(wide) + ' ' + r1(wy + h) + '" stroke="' + INK + '" stroke-width="2.4" fill="none"/>', wy - h, wy + h);
+				});
 			}
 			if (texts.length) {
 				y = Math.max(y + 1.6 * SP, ink.hi + 1.3 * SP);
@@ -701,21 +751,32 @@
 			} else if (it.slash) {
 				var sy = midY;
 				// a minim or semibreve slash is open, as an open notehead is; dots sit in the space above the middle line
-				var openSlash = it.dur === 'h' || it.dur === 'w';
-				g += openSlash
-					? '<path d="M' + r1(x - 1) + ' ' + r1(sy + SP) + 'L' + r1(x + 11) + ' ' + r1(sy + SP) + 'L' + r1(x + HEAD + 4) + ' ' + r1(sy - SP) + 'L' + r1(x + HEAD - 8) + ' ' + r1(sy - SP) + 'Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>'
+				var openSlash = (it.dur === 'h' || it.dur === 'w') && !it.time;
+				if (it.time) {
+					// "play time": a plain, heavier slash a beat long, with no stem; the rhythm is the player's
+					g += '<path d="M' + r1(x - 2) + ' ' + r1(sy + SP) + 'L' + r1(x + 10) + ' ' + r1(sy + SP) + 'L' + r1(x + HEAD + 4) + ' ' + r1(sy - SP) + 'L' + r1(x + HEAD - 8) + ' ' + r1(sy - SP) + 'Z"/>';
+				} else g += openSlash
+					? '<path d="M' + r1(x - 1) + ' ' + r1(sy + SP) + 'L' + r1(x + 11) + ' ' + r1(sy + SP) + 'L' + r1(x + HEAD + 4) + ' ' + r1(sy - SP) + 'L' + r1(x + HEAD - 8) + ' ' + r1(sy - SP) + 'Z" fill="none" stroke="' + INK + '" stroke-width="3" stroke-linejoin="round"/>'
 					: '<path d="M' + r1(x) + ' ' + r1(sy + SP) + 'L' + r1(x + 8) + ' ' + r1(sy + SP) + 'L' + r1(x + HEAD + 2) + ' ' + r1(sy - SP) + 'L' + r1(x + HEAD - 6) + ' ' + r1(sy - SP) + 'Z"/>';
 				for (var sd = 0; sd < it.dots; sd++) { g += glyph('augmentationDot', x + HEAD + 10 + sd * 12, sy - HALF); }
-				if (it.dur !== 'w') {
+				if (it.dur !== 'w' && !it.time) {
 					var sx0 = x + HEAD - STEM / 2;
 					var end = it.beam ? it.stemEnd : sy - STEM_LEN;
 					g += vline(sx0, sy - SP * 0.6, end, STEM);
 					if (!it.beam && FLAG[it.dur]) { g += glyph('flag' + FLAG[it.dur] + 'Up', sx0 - STEM / 2, end); }
 					lo = Math.min(lo, end);
 				}
+				// accents and the like on a rhythm slash go over the stem, where a chart marks its hits
+				var say = Math.min(lo, sy - SP) - 0.55 * SP, sxa = it.dur !== 'w' && !it.time ? x + HEAD - STEM / 2 : x + HEAD / 2;
+				it.art.forEach(function (a) {
+					if (a === 'fermata') { return; }
+					var gname = a === 'accent' ? 'articAccentAbove' : a === 'staccato' ? 'articStaccatoAbove' : 'articTenutoAbove';
+					g += glyph(gname, sxa - gw(gname) / 2, say);
+					lo = Math.min(lo, say - SP); say -= 0.9 * SP;
+				});
 			} else {
 				var heads = it.heads, up = it.dir === 'up';
-				var headName = it.ghost ? (it.dur === 'w' ? 'noteheadXWhole' : it.dur === 'h' ? 'noteheadXHalf' : 'noteheadXBlack') : it.dur === 'w' ? 'noteheadWhole' : it.dur === 'h' ? 'noteheadHalf' : 'noteheadBlack';
+				var headName = it.harmonic ? (it.dur === 'w' ? 'noteheadDiamondWhole' : it.dur === 'h' ? 'noteheadDiamondHalf' : 'noteheadDiamondBlack') : it.ghost ? (it.dur === 'w' ? 'noteheadXWhole' : it.dur === 'h' ? 'noteheadXHalf' : 'noteheadXBlack') : it.dur === 'w' ? 'noteheadWhole' : it.dur === 'h' ? 'noteheadHalf' : 'noteheadBlack';
 				var hwid = it.dur === 'w' ? HEADW : HEAD;
 				// ledger lines
 				var topStep = pt.mid + 4, botStep = pt.mid - 4;
@@ -751,11 +812,19 @@
 				// articulations, on the head's side
 				var ay = up ? stepY(pt, it.lo) + 1.25 * SP : stepY(pt, it.hi) - 0.95 * SP;
 				it.art.forEach(function (a) {
+					if (a === 'fermata') { return; }
 					var gname = a === 'accent' ? 'articAccentAbove' : a === 'staccato' ? 'articStaccatoAbove' : 'articTenutoAbove';
 					var gx = x + hwid / 2 - gw(gname) / 2;
 					g += glyph(gname, gx, up ? ay + (a === 'accent' ? SP : 0.3 * SP) : ay);
 					if (up) { hi = Math.max(hi, ay + SP); ay += 0.9 * SP; } else { lo = Math.min(lo, ay - SP); ay -= 0.9 * SP; }
 				});
+			}
+			// a fermata always goes over the top, clear of the note, its stem and the staff
+			if (it.art && it.art.indexOf('fermata') >= 0) {
+				var top = Math.min(lo, 0, it.stemTip != null ? it.stemTip : 0) - 0.5 * SP;
+				var fx = x + (it.dur === 'w' && !it.rest ? HEADW : HEAD) / 2 - gw('fermataAbove') / 2;
+				g += glyph('fermataAbove', fx, top);
+				lo = Math.min(lo, top - 1.2 * SP);
 			}
 			ink.add('<g data-i="' + it.i + '"' + cls + '>' + g + '</g>', lo, hi);
 		}
@@ -764,7 +833,8 @@
 
 		function drawCurves(pt, barList, ink, right, barX) {
 			var here = {};
-			barList.forEach(function (k) { pt.bars[k].items.forEach(function (it) { here[it.i] = it; }); });
+			// a simile bar's notes are copies that are never drawn, so no curve starts or ends on one
+			barList.forEach(function (k) { if (pt.bars[k].simile) { return; } pt.bars[k].items.forEach(function (it) { here[it.i] = it; }); });
 			var startX = barX[0].x0 + 0.4 * SP;
 			pt.items.forEach(function (it, n) {
 				var next = pt.items[n + 1];
@@ -788,7 +858,7 @@
 				if (it.slide && next && next.heads && here[it.i] && here[next.i]) {
 					var y1 = stepY(pt, it.hi), y2 = stepY(pt, next.hi), dy = y2 > y1 ? 0.5 * SP : y2 < y1 ? -0.5 * SP : 0;
 					var sx1 = it.x + HEAD + 0.25 * SP + (it.dots ? 0.6 * SP : 0), sx2 = next.x - 0.3 * SP - (next.heads.some(function (h) { return h.show; }) ? 1.2 * SP : 0);
-					if (sx2 > sx1 + 4) { ink.add('<path d="M' + r1(sx1) + ' ' + r1(y1 - dy) + 'L' + r1(sx2) + ' ' + r1(y2 + dy) + '" stroke="currentColor" stroke-width="2.6" fill="none"/>'); }
+					if (sx2 > sx1 + 4) { ink.add('<path d="M' + r1(sx1) + ' ' + r1(y1 - dy) + 'L' + r1(sx2) + ' ' + r1(y2 + dy) + '" stroke="' + INK + '" stroke-width="2.6" fill="none"/>'); }
 				}
 				if (it.slurStart) {
 					var m = n + 1;

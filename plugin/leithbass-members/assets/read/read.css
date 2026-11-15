@@ -169,3 +169,25 @@
 @media (max-width: 39.99rem) {
 	.rd #rd-tabs .he-tab, .rd .rd-strands .he-tab, .rd #rd-drills .he-tog { min-height: 44px; }
 }
+
+/* 1.14.0: the path, level marks, links between Guide pages */
+.rd .rd-g-text a.rd-g-ref { color: var(--he-ink); text-decoration: underline; text-decoration-color: var(--he-orange-lit); text-underline-offset: 0.18em; }
+.rd .rd-g-text a.rd-g-ref:hover, .rd .rd-g-text a.rd-g-ref:focus-visible { color: var(--he-orange-lit); }
+.rd-path { margin: 0.5rem 0 0.25rem; }
+.rd-path-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rd .rd-path-go { width: 100%; min-height: 44px; display: grid; grid-template-columns: 2.25rem 1fr auto; grid-template-areas: "n name state" "n sub sub"; align-items: center; column-gap: 0.6rem; padding: 0.45rem 0.75rem; border: 1px solid var(--he-rule); background: var(--he-panel); color: var(--he-ink); text-align: left; cursor: pointer; font: 400 0.95rem/1.3 var(--he-body); }
+.rd .rd-path-go:hover { background: var(--he-panel-lift); }
+.rd-path-n { grid-area: n; font: 700 1.35rem/1 var(--he-display); text-align: center; }
+.rd-path-name { grid-area: name; }
+.rd-path-state { grid-area: state; font: 700 0.75rem/1 var(--he-display); letter-spacing: 0.06em; text-transform: uppercase; }
+.rd-path-tried, .rd-path-tap { grid-area: sub; font-size: 0.8rem; color: var(--he-dust); }
+.rd-path-tried + .rd-path-tap { grid-column: 3; justify-self: end; }
+.rd-path-tap.is-passed { color: var(--he-ink-soft); }
+/* passed is solid; where you are is the current pick, in orange; what is ahead is pencilled in */
+.rd-path-passed .rd-path-n { color: var(--he-ground); background: var(--he-ink); border-radius: 2px; padding: 0.2rem 0; }
+.rd-path-here .rd-path-go { border-color: var(--he-orange-lit); }
+.rd-path-here .rd-path-n, .rd-path-here .rd-path-state { color: var(--he-orange-lit); }
+.rd-path-ahead .rd-path-n { color: transparent; -webkit-text-stroke: 1px var(--he-dust); }
+.rd-lv-mark { font-style: normal; margin-left: 0.35rem; font-size: 0.8em; }
+.rd-lv-mark.is-passed { color: var(--he-ink); }
+.rd-lv-mark.is-here { color: var(--he-orange-lit); }

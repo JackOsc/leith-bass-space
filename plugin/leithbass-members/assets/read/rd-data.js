@@ -176,8 +176,43 @@
 		{ n: 9, name: 'The semiquaver grid', time: '4/4', cells: { ee: 1, ssss: 1, ess: 2, sse: 2, des: 1, rsse: 3, rds: 3, srse: 2, rsrs: 2, esr: 2 }, bpm: 64, about: 'Semiquaver rests: every one of the sixteen places.' },
 		{ n: 10, name: 'Triplets', time: '4/4', cells: { q: 3, ee: 2, trip: 4, tripq: 2, h: 1 }, bpm: 70, about: 'Three in the space of two.' },
 		{ n: 11, name: 'Three four', time: '3/4', cells: { q: 4, ee: 3, h: 2, dh: 1, rq: 1, dq: 1 }, bpm: 84, about: 'Three crotchets to a bar: the waltz.' },
-		{ n: 12, name: 'Six eight', time: '6/8', cells: { Dq: 3, Dqe: 4, Deee: 4, Deq: 2, Dh: 1, Dr: 1, Dree: 1 }, bpm: 56, about: 'Two dotted crotchet beats, each of three quavers.' }
+		{ n: 12, name: 'Six eight', time: '6/8', cells: { Dq: 3, Dqe: 4, Deee: 4, Deq: 2, Dh: 1, Dr: 1, Dree: 1 }, bpm: 56, about: 'Two dotted crotchet beats, each of three quavers.' },
+		// other metres (1.14.0). A level with groups places each cell inside one group: five four is felt
+		// three and two, seven eight two, two and three quavers. Cut time is four four's notes felt in two.
+		{ n: 13, name: 'Cut time', time: 'C|', cells: { h: 4, q: 3, ee: 3, dq: 2, syn: 2, rh: 1, w: 1 }, bpm: 104, about: 'Four four’s notes, two minim beats: count “1 2”.' },
+		{ n: 14, name: 'Five four', time: '5/4', groups: [3, 2], cells: { q: 4, ee: 3, h: 2, dh: 1, rq: 1, dq: 1, syn: 1 }, bpm: 84, about: 'Five crotchets, felt three and two.' },
+		{ n: 15, name: 'Seven eight', time: '7/8', groups: [1, 1, 1.5], cells: { ee: 3, q: 3, re: 1, er: 1, Deee: 3, Dqe: 2, Deq: 1, Dq: 2 }, bpm: 66, about: 'Seven quavers, felt two, two and three.' }
 	];
+	// Whether a cell may start "at" beats into a bar of this level. In a grouped metre it must sit inside
+	// one group and leave what is left of the group fillable; otherwise the four four rules hold.
+	function startOk(L, c, at) {
+		var beats = M.barBeats(L.time);
+		if (c.b > beats - at + 1e-6) { return false; }
+		if (L.groups) {
+			var g0 = 0, g;
+			for (g = 0; g < L.groups.length; g++) { if (at < g0 + L.groups[g] - 1e-6) { break; } g0 += L.groups[g]; }
+			if (g >= L.groups.length) { return false; }
+			var rem = g0 + L.groups[g] - at - c.b;
+			return rem > -1e-6 && fillable(L, rem, 3);
+		}
+		if (c.on && c.on.indexOf(at) < 0) { return false; }
+		// a cell that is longer than a beat starts on a strong beat in four four (and in cut time)
+		if (!c.on && (L.time === '4/4' || L.time === 'C|') && c.b >= 2 && at % 2) { return false; }
+		return true;
+	}
+	function fillable(L, rem, depth) {
+		if (rem < 1e-6) { return true; }
+		if (!depth) { return false; }
+		return Object.keys(L.cells).some(function (k) { var b = CELLS[k].b; return b <= rem + 1e-6 && fillable(L, rem - b, depth - 1); });
+	}
+	// What a bar of a level falls back to if the cells never fit: one note on each group or beat.
+	function plainBar(L) {
+		if (L.time === '6/8') { return 'x/q. x/q.'; }
+		if (L.groups) { return L.groups.map(function (b) { return b === 1 ? 'x/q' : b === 1.5 ? 'x/q.' : b === 2 ? 'x/h' : 'x/h.'; }).join(' '); }
+		var n = Math.round(M.barBeats(L.time)), out = [];
+		for (var k = 0; k < n; k++) { out.push('x/q'); }
+		return out.join(' ');
+	}
 
 	// One bar: cells chosen to fill it, each starting where it may.
 	function rhythmBar(level, rnd, o) {
@@ -187,14 +222,7 @@
 		for (var tries = 0; tries < 60; tries++) {
 			var at = 0, toks = [], used = {}, names_ = [];
 			while (at < beats - 1e-6) {
-				var fit = names.filter(function (n) {
-					var c = CELLS[n];
-					if (c.b > beats - at + 1e-6) { return false; }
-					if (c.on && c.on.indexOf(at) < 0) { return false; }
-					// a cell that is longer than a beat starts on a strong beat in four four
-					if (!c.on && L.time === '4/4' && c.b >= 2 && at % 2) { return false; }
-					return true;
-				});
+				var fit = names.filter(function (n) { return startOk(L, CELLS[n], at); });
 				if (!fit.length) { break; }
 				var n = weighted(fit, function (k) { return L.cells[k] * (newest.indexOf(k) >= 0 ? 1.6 : 1); }, rnd);
 				used[n] = true; names_.push(n);
@@ -211,15 +239,12 @@
 			if (o.cellsOut) { o.cellsOut.length = 0; names_.forEach(function (k) { o.cellsOut.push(k); }); }
 			return toks.join(' ');
 		}
-		return L.time === '6/8' ? 'x/q. x/q.' : 'x/q x/q x/q x/q';
+		return plainBar(L);
 	}
 	// Whether a cell may go next, "at" beats into a bar of this level (as the generator places them)
 	function cellFits(level, name, at) {
-		var L = RHYTHM[(level || 1) - 1], c = CELLS[name], beats = M.barBeats(L.time);
-		if (!c || c.b > beats - at + 1e-6) { return false; }
-		if (c.on && c.on.indexOf(at) < 0) { return false; }
-		if (!c.on && L.time === '4/4' && c.b >= 2 && at % 2) { return false; }
-		return true;
+		var L = RHYTHM[(level || 1) - 1], c = CELLS[name];
+		return !!c && startOk(L, c, at);
 	}
 	// Cells written out as a bar on one pitch
 	function cellsNotes(names, pitch) {
@@ -526,14 +551,23 @@
 		}
 		if (drill === 'play') {
 			var setP = noteSet(o.set || 'open');
-			var plp = o.only && o.only.length ? o.only : pool({ set: setP.id, accidentals: o.accidentals, key: o.key, neck: true, strings: o.strings, maxFret: o.maxFret });
+			// From the treble clef (1.14.0) a line is played an octave lower than it is written, where a melody
+			// lies on the bass: the bottom line's E is the D string's 2nd fret. q.line is what is written,
+			// q.play what is played.
+			var treble = setP.clef === 'treble';
+			var down = function (p) { return M.transpose(p, 'P8', true); };
+			var plp = o.only && o.only.length ? o.only : treble
+				? pool({ set: setP.id, accidentals: o.accidentals, key: o.key }).filter(function (p) { return M.positions(down(p), { strings: o.strings || 4, maxFret: o.maxFret == null ? 12 : o.maxFret }).length > 0; })
+				: pool({ set: setP.id, accidentals: o.accidentals, key: o.key, neck: true, strings: o.strings, maxFret: o.maxFret });
+			if (!plp.length) { plp = ['A2']; treble = false; }
 			var n = o.length || 6, line = [], prev = null;
 			for (var k = 0; k < n; k++) {
 				var pk, guard = 0;
 				do { pk = weighted(plp, wf, rnd); guard++; } while (pk === prev && plp.length > 1 && guard < 10);
 				line.push(pk); prev = pk;
 			}
-			q.line = line; q.item = 'line'; q.clef = 'bass'; q.key = o.key || 0;
+			q.line = line; q.item = 'line'; q.clef = treble ? 'treble' : 'bass'; q.key = o.key || 0;
+			if (treble) { q.play = line.map(down); }
 			q.notes = line.map(function (x) { return x + '/q'; }).join(' ');
 			return q;
 		}
@@ -784,6 +818,23 @@
 		for (var n = 1; n <= max; n++) { var r = st[drill + ':' + prefix + n]; if (r && r.recognised) { best = n; } }
 		return Math.min(max, best + 1);
 	}
+	/* The path (1.14.0): where a player stands on a ladder of levels. A level is passed when it is
+	   recognised by the house rule (four clean of the last five, on two different days); "here" is the
+	   first level not yet passed. drill: 'sight' (the default), 'band' or 'tap'. Each sight level also
+	   says which rhythm levels go with it, and whether those are passed. */
+	function path(log, drill) {
+		drill = drill || 'sight';
+		var list = drill === 'band' ? BASS : drill === 'tap' ? RHYTHM : SIGHT, prefix = drill === 'band' ? 'B' : drill === 'tap' ? 'R' : 'S';
+		var st = stats(log).items, here = levelReached(st, drill, prefix, list.length);
+		var tapOk = function (n) { var r = st['tap:R' + n]; return !!(r && r.recognised); };
+		return list.map(function (L) {
+			var r = st[drill + ':' + prefix + L.n];
+			var out = { n: L.n, name: L.name, state: r && r.recognised ? 'passed' : L.n === here ? 'here' : 'ahead',
+				tries: r ? r.attempts : 0, clean: r ? r.last.filter(Boolean).length : 0 };
+			if (drill === 'sight') { out.rhythm = [].concat(L.rhythm); out.rhythmPassed = out.rhythm.every(tapOk); }
+			return out;
+		});
+	}
 	function today(log, now, o) {
 		o = o || {};
 		now = now || Date.now();
@@ -844,7 +895,7 @@
 		reggae: { word: 'Reggae', name: 'Reggae', feel: 'Reggae', comp: 'skank', bars: ['r/q R/8 R/8 5/q r/q', 'r/8 R/8 r/8 R/8 5/q 3/q', 'R/q. R/8 r/h'] },
 		funk: { word: 'Funk', name: 'Funk', feel: 'Funky 16ths', comp: 'stabs', bars: ['R/16 r/16 Rx/16 R/16 r/8 8/8 R/16 r/16 R/16 5/16 r/8 A/8', 'R/8. R/16 r/8 8/8 r/16 R/16 5/16 R/16 r/8 A/8', 'R/16 R R r/16 8/8 Rx/8 R/8. 5/16 r/8 A/8'] },
 		bossa: { word: 'Bossa nova', name: 'Bossa', feel: 'Bossa', comp: 'two', bars: ['R/q. 5/8~ 5/h', 'R/q. 5/8~ 5/q 5/q'] },
-		ballad68: { word: 'Ballad', name: 'Six eight ballad', time: '6/8', feel: null, comp: 'held', bars: ['R/q. 5/q.', 'R/q 5/8 8/q 5/8', 'R/h.'] }
+		ballad68: { word: 'Ballad', name: 'Six eight ballad', time: '6/8', feel: 'Six eight', comp: 'held', bars: ['R/q. 5/q.', 'R/q 5/8 8/q 5/8', 'R/h.'] }
 	};
 	var BASS = [
 		{ n: 1, name: 'Roots on E and A', keys: [4], prog: [{ id: 'I-IV', bars: ['I', 'I', 'IV', 'IV'] }], mode: 'major', styles: ['longroots'], bpm: 70, hi: 'A2' },
@@ -861,6 +912,7 @@
 		{ n: 12, name: 'Everything, and the blues', keys: [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5], mode: 'either', styles: ['rock8', 'soul', 'funk', 'reggae', 'walking', 'bossa', 'arpeggio'], bpm: 92, chart: true, blues: true }
 	];
 	var ROMAN_I = { I: 0, II: 1, III: 2, IV: 3, V: 4, VI: 5, VII: 6 };
+	var CHART_SHAPES = ['ab', 'push', 'stop', 'dsfine'];
 
 	// A chord of the key from its numeral: root (spelled in the key), quality, symbol.
 	function chordOf(numeral, tonic, mode) {
@@ -926,10 +978,19 @@
 		// a piece ends at home: the blues turns its last bar back to one, a chart's second section ends on the
 		// key chord, and a short piece that stops elsewhere gets one more bar of it
 		var home = mode === 'minor' ? 'i' : 'I';
+		// A chart comes in one of four shapes (1.14.0; six eight keeps the first):
+		//   ab      A repeated; B with a simile bar and a bar of rhythm slashes, then home
+		//   push    B starts with hits in slashes; the five pushes into home on the "and" of 4, tied over
+		//   stop    B has a bar of N.C. (the band stops) before the slashes
+		//   dsfine  A ends at home with Fine; B goes back to the sign at A, D.S. al Fine
+		var chartish = !!(L.chart || o.chart) && !blues && nBars >= 8;
+		var shape = chartish ? (time === '4/4' ? (o.shape || pickOne(CHART_SHAPES, rnd)) : 'ab') : null;
 		if (blues) { numerals[nBars - 1] = 'I7'; }
-		else if ((L.chart || o.chart) && nBars >= 8) {
-			// a chart's second section: two bars of the four chord (the second a simile bar), the five in slashes, home
+		else if (chartish) {
+			// a chart's second section: two bars of the four chord (the second a simile bar), the five, home
 			numerals = numerals.slice(0, 4).concat(mode === 'minor' ? ['iv', 'iv', 'VII', 'i'] : ['IV', 'IV', 'V', 'I']);
+			// D.S. al Fine ends where A ends, so A comes home and B ends on the five, leading back to it
+			if (shape === 'dsfine') { numerals = numerals.slice(0, 3).concat([home]).concat(mode === 'minor' ? ['iv', 'iv', 'VII', 'VII'] : ['IV', 'IV', 'V', 'V']); }
 		}
 		else if (numerals[nBars - 1] !== home) { numerals.push(home); nBars++; }
 		var chords = numerals.map(function (nm) { return chordOf(nm, tonic, mode); });
@@ -937,13 +998,17 @@
 		var near = lo + 5, bars = [], lastTpl = null;
 		var anchors = [];
 		chords.forEach(function (c) { var a = anchorFor(c, near, lo, M.midi(hi)); anchors.push(a); near = M.midi(a) + 2; });
+		// the bar the piece ends on: the last, or the end of A when it ends at Fine
+		var endAt = shape === 'dsfine' ? 3 : nBars - 1;
 		chords.forEach(function (c, bi) {
 			var tpl, tries = 0;
 			do { tpl = pickOne(st.bars, rnd); tries++; } while (tpl === lastTpl && st.bars.length > 1 && rnd() < 0.5 && tries < 4);
 			// the last bar ends on the root, held
-			if (bi === nBars - 1) { tpl = time === '6/8' ? 'R/h.' : (st.bars.indexOf('R/w') >= 0 || rnd() < 0.5 ? 'R/w' : 'R/h r/h'); }
+			if (bi === endAt) { tpl = time === '6/8' ? 'R/h.' : (st.bars.indexOf('R/w') >= 0 || rnd() < 0.5 ? 'R/w' : 'R/h r/h'); }
 			lastTpl = tpl;
 			var next = chords[bi + 1] || null, nextAnchor = anchors[bi + 1] || null, prevP = null;
+			// at the D.S. the last bar leads back to the top of A
+			if (shape === 'dsfine' && bi === nBars - 1) { next = chords[0]; nextAnchor = anchors[0]; }
 			// a bar a simile sign will repeat leads nowhere in particular: a fifth where the approach note would be
 			var chartRepeat = (L.chart || o.chart) && !blues && nBars >= 8 && bi === 4;
 			var toks = tpl.split(' ').map(function (tk) {
@@ -964,21 +1029,42 @@
 		var parts = bars.map(function (b) { return '"' + b.chord.symbol + '" ' + b.toks.join(' '); });
 		var chart = !!(L.chart || o.chart);
 		var out;
-		if (chart && nBars >= 8 && !blues) {
-			// a chart: two bars of the band first, two sections, a repeat on the first, slashes and a simile bar in the second
+		if (chartish) {
+			// a chart: two bars of the band first, then two sections, in the shape chosen above
 			var A = parts.slice(0, 4), B = bars.slice(4, 8);
-			var Bt = B.map(function (b, k) {
-				if (k === 1) { return '%'; }
-				if (k === 2) { return '"' + b.chord.symbol + '" ' + b.toks.map(function (t) { return /^r/.test(t) ? t : t.replace(/^[A-G][#b]*\d/, 'S').replace(/x(~?)$/, '$1'); }).join(' '); }
-				return '"' + b.chord.symbol + '" ' + b.toks.join(' ');
-			});
-			out = 'R2 | #A |: ' + A.join(' | ') + ' :| #B ' + Bt.join(' | ');
+			var sym = function (b) { return '"' + b.chord.symbol + '" '; };
+			var written = function (b) { return sym(b) + b.toks.join(' '); };
+			// the bar's rhythm on slashes; a hit (an accent) on its first note if asked
+			var slashes = function (b, hit) {
+				var first = !!hit;
+				return sym(b) + b.toks.map(function (t) {
+					if (/^r/.test(t)) { return t; }
+					var s = t.replace(/^[A-G][#b]*\d/, 'S').replace(/x(~?)$/, '$1');
+					if (first) { first = false; s = s.replace(/(~?)$/, '>$1'); }
+					return s;
+				}).join(' ');
+			};
+			var Bt;
+			if (shape === 'push') {
+				// the five, then home arriving early: on the "and" of 4, tied over the bar line
+				var v = B[2], i1 = B[3], vRoot = anchors[6], vFifth = slotPitch('5', vRoot, v.chord, null, null, key, hi, rnd, null), iRoot = anchors[7];
+				Bt = [slashes(B[0], true), '%', sym(v) + vRoot + '/q. ' + vFifth + '/8 ' + vRoot + '/q r/8 ' + sym(i1) + iRoot + '/8~', iRoot + '/h. r/q'];
+			} else if (shape === 'stop') {
+				Bt = [written(B[0]), '"N.C." r/w', slashes(B[2]), written(B[3])];
+			} else {
+				Bt = [written(B[0]), '%', slashes(B[2]), written(B[3])];
+			}
+			if (shape === 'dsfine') {
+				out = 'R2 | @segno #A ' + A.join(' | ') + ' @fine || #B ' + Bt.join(' | ') + ' @dsalfine ||';
+			} else {
+				out = 'R2 | #A |: ' + A.join(' | ') + ' :| #B ' + Bt.join(' | ');
+			}
 		} else {
 			out = parts.join(' | ');
 			if (blues) { out = '#A ' + out; }
 		}
 		var bpm = o.bpm || (styleId === 'walking' ? 112 : styleId === 'ballad68' ? 56 : L.bpm);
-		return { level: L.n, notes: out, key: key, mode: mode, time: time, bpm: bpm, style: styleId, styleName: st.name, styleWord: st.word, feel: st.feel, comp: st.comp,
+		return { level: L.n, notes: out, key: key, mode: mode, time: time, bpm: bpm, style: styleId, shape: shape, styleName: st.name, styleWord: st.word, feel: st.feel, comp: st.comp,
 			chords: chords, chart: chart, progression: prog.id, name: L.name, keyName: M.keyName(key, mode), bass: true };
 	}
 
@@ -990,7 +1076,8 @@
 		BASS: BASS, STYLES: STYLES, PROGRESSIONS: PROGRESSIONS, bassPiece: bassPiece, chordOf: chordOf,
 		INTERVALS: INTERVALS, CHORD_SETS: CHORD_SETS,
 		question: question, mark: mark, heardMatches: heardMatches,
-		entry: entry, stats: stats, map: map, weakest: weakest, today: today, LEVELS: LEVELS
+		entry: entry, stats: stats, map: map, weakest: weakest, today: today, LEVELS: LEVELS,
+		path: path, levelReached: levelReached, startOk: startOk, CHART_SHAPES: CHART_SHAPES
 	};
 	if (typeof module !== 'undefined' && module.exports) { module.exports = RD; } else { root.RD = RD; }
 })(typeof window !== 'undefined' ? window : this);

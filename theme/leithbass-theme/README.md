@@ -130,6 +130,13 @@ All bundled photos are pre-optimised responsive WebP files in `assets/img`. Repl
 5. Test one public URL with Google Rich Results Test or Schema Markup Validator. Add the optional public telephone number and Google Business Profile URL in **Links & footer** when available; the visible contact details and schema update together.
 6. Check the currently installed WordPress version against the theme header before raising the `Tested up to` value; this release keeps the last verified value rather than claiming an untested compatibility level.
 
+## Version 3.21.0
+
+Goes with **Leith Bass Members 1.14.0**. Install the plugin first, then the theme. Built on 3.20.0.
+
+- **The Read page's list of parts** (Leith Bass Content, the Read tab: "How it works: the parts") says what 1.14.0 added: fifteen rhythm levels, the path through the twelve Sight read levels, charts with the band, up the neck, and Play it from the treble clef.
+- **Content migration** (`leithbass_migrate_read_copy()`, option `leithbass_content_migration` to 3.21.0): saved wording that still matches the 3.20.0 default is cleared, so the new default shows. Wording edited by hand is kept. Checked against stubs, not on WordPress.
+
 ## Version 3.19.0
 
 Goes with **Leith Bass Members 1.12.0**. Install the plugin first, then the theme.
