@@ -3,7 +3,7 @@
  * Plugin Name: Leith Bass Members
  * Plugin URI: https://leithbass.space/members/
  * Description: The invite-only member portal for The Leith Bass Space: session notes, bookings, lesson credit, the Shed (practice tools and a shared library), Ear Training for Bass Players, Harmonic Elements (the Guide and the Dojo), and a home-screen app with a room for each. Works with the Leith Bass Space theme.
- * Version: 1.14.0
+ * Version: 1.15.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Jack Elliot
@@ -24,12 +24,12 @@ if ( function_exists( 'lbs_settings' ) ) {
 	return;
 }
 
-define( 'LBS_VERSION', '1.14.0' );
+define( 'LBS_VERSION', '1.15.0' );
 define( 'LBS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LBS_URL', plugin_dir_url( __FILE__ ) );
 define( 'LBS_FILE', __FILE__ );
 
-foreach ( array( 'core', 'ledger', 'practice', 'nextcloud', 'auth', 'files', 'mail', 'rest', 'sessions', 'privacy', 'pwa', 'library', 'gcal', 'demo', 'harmonic', 'ear', 'read', 'rooms' ) as $lbs_file ) {
+foreach ( array( 'core', 'ledger', 'practice', 'nextcloud', 'auth', 'files', 'mail', 'rest', 'sessions', 'privacy', 'pwa', 'library', 'gcal', 'demo', 'harmonic', 'ear', 'read', 'rooms', 'notate' ) as $lbs_file ) {
 	require_once LBS_DIR . 'includes/' . $lbs_file . '.php';
 }
 if ( is_admin() ) {

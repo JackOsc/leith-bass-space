@@ -18,6 +18,8 @@ function leithbass_admin_section_slug( $label ) {
 	if ( 0 === strpos( $label, 'ear trainer' ) || 0 === strpos( $label, 'ear training' ) ) { return 'ear-trainer'; }
 	if ( 0 === strpos( $label, 'read page' ) ) { return 'read'; }
 	if ( 0 === strpos( $label, 'free tools' ) ) { return 'tools'; }
+	if ( 0 === strpos( $label, 'tools page' ) ) { return 'tools-page'; }
+	if ( 0 === strpos( $label, 'notate' ) ) { return 'notate'; }
 	if ( 0 === strpos( $label, 'faq' ) ) { return 'faq'; }
 	if ( 0 === strpos( $label, 'spaces' ) ) { return 'spaces'; }
 	if ( 0 === strpos( $label, 'prices' ) ) { return 'prices'; }
@@ -33,10 +35,12 @@ function leithbass_admin_sections() {
 		'home'     => array( 'Homepage', 'Edit the homepage copy and photographs.' ),
 		'approach' => array( 'Approach', 'Edit the teaching approach, supporting copy and photographs.' ),
 		'portal'   => array( 'The Portal', 'Edit the page that explains the member portal: its copy, the four example screens (or your own screenshots) and the example session notes.' ),
+		'tools-page' => array( 'Tools page', 'Edit the Tools page (/tools/), the first page under Tools in the menu: its heading, its opening text and the lines for the Shed and NOTATE. The other tools take their lines from Free tools.' ),
 		'shed'     => array( 'Shed tools', 'Edit the Shed tools page: its copy, the tool list, the call to action and the strip above the full screen demo. The demo itself comes from the member portal plugin.' ),
 		'harmonic-elements' => array( 'Harmonic Elements', 'Launch Harmonic Elements when it\'s ready, and edit its page: the Coming Soon wording and pictures, the copy around the Guide and the Dojo, and the strip above the full screen version. The Guide, the Dojo and their loops come from the member portal plugin (Members, Portal settings).' ),
 		'ear-trainer' => array( 'Ear Training', 'Launch Ear Training for Bass Players when it\'s ready, and edit its page: the Coming Soon wording and pictures, the copy around the trainer, and the strip above the full screen version. The trainer itself comes from the member portal plugin.' ),
 		'read'     => array( 'Read', 'Launch Read when it\'s ready (its page and its room in the members\' app), and edit its page: the Coming Soon wording and pictures, the copy around the Guide and the Dojo, and the strip above the full screen version. Read itself comes from the member portal plugin.' ),
+		'notate'   => array( 'NOTATE', 'Choose who can open NOTATE, your notation editor, and edit the page everyone else gets at /notate/. NOTATE itself comes from the member portal plugin.' ),
 		'tools'    => array( 'Free tools', 'Edit the pages for the free metronome, drone and tuner (/metronome/, /drone/ and /tuner/): each one\'s heading and copy, the photograph in their headings, and the More tools list that appears under them. The tools themselves come from the member portal plugin. Their search titles are under Search previews.' ),
 		'faq'      => array( 'FAQ', 'Edit the questions and answers. In each group, set each question as Heading 3 with its answer in paragraphs beneath; the same text feeds the FAQ search data.' ),
 		'spaces'   => array( 'The Space', 'Edit the studio description and its photographs.' ),
@@ -153,6 +157,26 @@ function leithbass_content_admin_page() {
 					<p>Leave this unticked while you're trying it. Visitors get the Coming Soon page below, members see Coming soon in its room, the menu says Coming soon, and search engines are asked not to list the page. Signed in as an administrator, you get the whole thing (and with "Use the app as yourself" on in Members, Portal settings, your own record in the app). It has its own switch, so it can be launched before or after the other rooms.</p>
 					<?php if ( function_exists( 'leithbass_read_url' ) && leithbass_read_url() ) : ?>
 						<p><a class="button" href="<?php echo esc_url( leithbass_read_url() ); ?>" target="_blank" rel="noopener">Open the full page</a> <a class="button button-secondary" href="<?php echo esc_url( add_query_arg( 'coming-soon', '1', leithbass_read_url() ) ); ?>" target="_blank" rel="noopener">See the Coming Soon page</a><?php if ( function_exists( 'lbs_portal_url' ) ) : ?> <a class="button button-secondary" href="<?php echo esc_url( lbs_portal_url( 'read' ) ); ?>" target="_blank" rel="noopener">Open the room in the app</a><?php endif; ?></p>
+					<?php endif; ?>
+				</section>
+			<?php endif; ?>
+
+			<?php if ( 'notate' === $current ) : ?>
+				<section class="jackaudio-publish-control">
+					<p><strong>Who can open NOTATE</strong></p>
+					<?php foreach ( array(
+						'me'       => array( 'Only me', 'Signed in as an administrator, you get NOTATE. Everyone else gets the page below, it isn\'t in their menu, and search engines are asked not to list it.' ),
+						'members'  => array( 'Me and my members', 'Members signed in to the portal get NOTATE too. Everyone else sees it in the menu, marked For members, and gets the page below.' ),
+						'everyone' => array( 'Everyone', 'Anyone can open it, with no account, and it is listed for search engines.' ),
+					) as $leithbass_who => $leithbass_label ) : ?>
+						<label style="display:block;margin:.4rem 0"><input type="radio" name="leithbass_notate_who" value="<?php echo esc_attr( $leithbass_who ); ?>" <?php checked( leithbass_notate_who(), $leithbass_who ); ?>> <strong><?php echo esc_html( $leithbass_label[0] ); ?></strong>: <?php echo esc_html( $leithbass_label[1] ); ?></label>
+					<?php endforeach; ?>
+					<p>Scores are kept in the browser on each device and saved as files (on an iPad, through Save to Files, which reaches Nextcloud through its app). Nothing is stored on the site.</p>
+					<?php if ( function_exists( 'leithbass_page_url' ) && leithbass_page_url( 'notate' ) ) : ?>
+						<p><a class="button" href="<?php echo esc_url( leithbass_page_url( 'notate' ) ); ?>" target="_blank" rel="noopener">Open NOTATE</a> <a class="button button-secondary" href="<?php echo esc_url( add_query_arg( 'coming-soon', '1', leithbass_page_url( 'notate' ) ) ); ?>" target="_blank" rel="noopener">See the page everyone else gets</a></p>
+					<?php endif; ?>
+					<?php if ( ! function_exists( 'lbs_notate_may_use' ) ) : ?>
+						<p><strong>NOTATE comes with the member portal plugin, 1.15.0 or later, which isn't active.</strong></p>
 					<?php endif; ?>
 				</section>
 			<?php endif; ?>
@@ -296,6 +320,10 @@ function leithbass_save_content() {
 	}
 	if ( 'read' === $current ) {
 		update_option( 'leithbass_read_live', isset( $_POST['leithbass_read_live'] ) ? 1 : 0, false );
+	}
+	if ( 'notate' === $current ) {
+		$who = isset( $_POST['leithbass_notate_who'] ) ? sanitize_key( wp_unslash( $_POST['leithbass_notate_who'] ) ) : 'me';
+		update_option( 'leithbass_notate_who', in_array( $who, array( 'me', 'members', 'everyone' ), true ) ? $who : 'me', false );
 	}
 	if ( 'notes' === $current ) {
 		$was_enabled = leithbass_notes_enabled();

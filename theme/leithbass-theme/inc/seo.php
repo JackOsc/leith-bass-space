@@ -31,6 +31,14 @@ function leithbass_seo_data() {
 			'title' => leithbass_val( 'seo_portal_title' ),
 			'desc'  => leithbass_val( 'seo_portal_desc' ),
 		),
+		'tools'    => array(
+			'title' => leithbass_val( 'seo_tools_title' ),
+			'desc'  => leithbass_val( 'seo_tools_desc' ),
+		),
+		'notate'   => array(
+			'title' => leithbass_val( 'seo_notate_title' ),
+			'desc'  => leithbass_val( 'seo_notate_desc' ),
+		),
 		'shed'     => array(
 			'title' => leithbass_val( 'seo_shed_title' ),
 			'desc'  => leithbass_val( 'seo_shed_desc' ),

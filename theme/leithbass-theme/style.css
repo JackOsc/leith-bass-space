@@ -3,7 +3,7 @@ Theme Name: Leith Bass Space
 Theme URI: https://leithbass.space
 Author: Jack Elliot
 Description: Custom theme for The Leith Bass Space — one-to-one bass lessons in Leith, Edinburgh. Photo-in-type headings, full-bleed parallax bands, light/dark modes, a private-by-default Notes system, and room for the Leith Bass Members plugin (the invite-only member portal and the Shed).
-Version: 3.21.0
+Version: 3.22.0
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
@@ -1272,3 +1272,11 @@ body.harmonic-play { background: #090909; }
 /* A member, on a trainer's page: the same thing has a room in the members' app (3.17.0). */
 .app-room-line { margin: 0 0 1rem; font-size: 0.9rem; color: #D4D1CA; }
 .app-room-line a { color: var(--orange); font-weight: 600; }
+
+/* Tools (3.22.0): every tool's card on one page; the Shed's row to itself, as in More tools. */
+.tool-links-all { margin-top: clamp(1.75rem, 5vh, 2.75rem); }
+/* NOTATE's page for anyone who can't open it: how to get in, and Jack's own way in. */
+.notate-access { margin-top: 1.25rem; max-width: 42rem; }
+.notate-access p { margin: 0 0 0.9rem; }
+.notate-signin { margin: 1.5rem 0 0; font-size: 0.85rem; }
+.notate-signin a { color: var(--ink-soft); }

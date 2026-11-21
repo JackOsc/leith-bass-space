@@ -7,7 +7,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'LEITHBASS_VERSION', '3.21.0' );
+define( 'LEITHBASS_VERSION', '3.22.0' );
 
 /* -------------------------------------------------------------------------
  * Site-wide constants — edit these in one place.
@@ -49,9 +49,21 @@ function leithbass_pages() {
 			'h1_key'    => 'portal_page_h1',
 			'img'       => 'knock-portal',
 		),
+		// The tools have a menu item of their own (3.22.0); Approach keeps the Portal and the FAQ.
+		'tools'    => array(
+			'nav'        => true,
+			'label'      => 'Tools',
+			'knock'      => 'TOOLS',
+			'title'      => 'Tools',
+			'template'   => 'page-templates/template-tools.php',
+			'h1_key'     => 'tools_page_h1',
+			'img'        => 'knock-tools',
+			'menu_desc'  => 'Every tool in one place, and which are free',
+			'menu_line'  => 'Practice tools and trainers',
+		),
 		'shed'     => array(
 			'nav'       => false,
-			'parent'    => 'approach',
+			'parent'    => 'tools',
 			'label'     => 'Shed tools',
 			'menu_desc' => 'Try the practice tools',
 			'menu_line' => 'Try the practice tools',
@@ -63,7 +75,7 @@ function leithbass_pages() {
 		),
 		'harmonic-elements' => array(
 			'nav'       => false,
-			'parent'    => 'approach',
+			'parent'    => 'tools',
 			'label'     => 'Harmonic Elements',
 			'menu_desc' => 'Chord changes: a guide to read and play, and a dojo for your ear',
 			'menu_line' => 'Hear and play chord changes',
@@ -75,7 +87,7 @@ function leithbass_pages() {
 		),
 		'ear-trainer' => array(
 			'nav'       => false,
-			'parent'    => 'approach',
+			'parent'    => 'tools',
 			'label'     => 'Ear Training',
 			'menu_desc' => 'Intervals, chords, scales, lines and progressions, against a tone centre',
 			'menu_line' => 'Intervals, chords, lines and progressions by ear',
@@ -87,7 +99,7 @@ function leithbass_pages() {
 		),
 		'read'     => array(
 			'nav'       => false,
-			'parent'    => 'approach',
+			'parent'    => 'tools',
 			'label'     => 'Read',
 			'menu_desc' => 'Reading notation for bass: a guide, and a dojo for your eyes and hands',
 			'menu_line' => 'Read the dots, from the page to your hands',
@@ -95,6 +107,18 @@ function leithbass_pages() {
 			'title'     => 'Read',
 			'template'  => 'page-templates/template-read.php',
 			'h1_key'    => 'read_page_h1',
+			'img'       => 'knock-read',
+		),
+		'notate'   => array(
+			'nav'       => false,
+			'parent'    => 'tools',
+			'label'     => 'NOTATE',
+			'menu_desc' => 'Notation and TAB for bass, in the house style',
+			'menu_line' => 'Write notation and TAB',
+			'knock'     => 'NOTATE',
+			'title'     => 'NOTATE',
+			'template'  => 'page-templates/template-notate.php',
+			'h1_key'    => 'notate_page_h1',
 			'img'       => 'knock-read',
 		),
 		'faq'      => array(
@@ -197,6 +221,15 @@ function leithbass_pages() {
 		$pages['read']['menu_desc'] = 'Coming soon: reading notation for bass';
 		$pages['read']['menu_line'] = 'Coming soon';
 	}
+	// NOTATE is in the menu for whoever may open it, and for everyone once members may.
+	$notate = leithbass_notate_who();
+	if ( 'members' === $notate && ! leithbass_notate_open() ) {
+		$pages['notate']['menu_desc'] = 'For members: notation and TAB for bass';
+		$pages['notate']['menu_line'] = 'For members';
+	} elseif ( 'me' === $notate ) {
+		$pages['notate']['menu_hidden'] = ! leithbass_notate_open();
+		$pages['notate']['menu_desc']   = 'Only you can see this until it opens to others';
+	}
 	return $pages;
 }
 
@@ -234,7 +267,7 @@ function leithbass_nav_pages() {
 function leithbass_nav_children( $parent ) {
 	$pages    = leithbass_pages();
 	$children = array_filter( $pages, function ( $page ) use ( $parent ) {
-		return isset( $page['parent'] ) && $parent === $page['parent'];
+		return isset( $page['parent'] ) && $parent === $page['parent'] && empty( $page['menu_hidden'] );
 	} );
 	if ( ! $children || ! isset( $pages[ $parent ] ) ) { return array(); }
 	return array_merge( array( $parent => $pages[ $parent ] ), $children );
@@ -706,7 +739,8 @@ add_action( 'template_redirect', function () {
 	if ( $front_id && 'publish' === get_post_status( $front_id ) ) {
 		$urls['/'] = $front_id;
 	}
-	foreach ( array( 'approach', 'portal', 'shed', 'metronome', 'drone', 'tuner', 'harmonic-elements', 'ear-trainer', 'read', 'faq', 'spaces', 'prices', 'contact' ) as $slug ) {
+	foreach ( array( 'approach', 'portal', 'tools', 'shed', 'metronome', 'drone', 'tuner', 'harmonic-elements', 'ear-trainer', 'read', 'notate', 'faq', 'spaces', 'prices', 'contact' ) as $slug ) {
+		if ( 'notate' === $slug && 'everyone' !== leithbass_notate_who() ) { continue; }
 		if ( 'harmonic-elements' === $slug && ! leithbass_harmonic_live() ) { continue; } // only a Coming Soon page until it's launched
 		if ( 'ear-trainer' === $slug && ! leithbass_ear_live() ) { continue; }
 		if ( 'read' === $slug && ! leithbass_read_live() ) { continue; }
@@ -1618,4 +1652,63 @@ function leithbass_more_tools( $current = '', $with_shed = true ) {
 		</div>
 	</section>
 	<?php
+}
+
+/*
+ * NOTATE (3.22.0): Jack's notation editor for bass, at /notate/. The app comes from the Leith Bass
+ * Members plugin (1.15.0), which serves it as a page of its own, filling the screen. Who may open
+ * it is chosen in Leith Bass Content, NOTATE: just Jack (any administrator), members as well, or
+ * everyone. Anyone else gets a page saying what it is.
+ */
+function leithbass_notate_who() {
+	$who = (string) get_option( 'leithbass_notate_who', 'me' );
+	return in_array( $who, array( 'me', 'members', 'everyone' ), true ) ? $who : 'me';
+}
+
+/** May whoever is looking open NOTATE? An administrator can add ?coming-soon to see what everyone else gets. */
+function leithbass_notate_open() {
+	if ( ! function_exists( 'lbs_notate_may_use' ) ) { return false; }
+	if ( current_user_can( 'manage_options' ) && isset( $_GET['coming-soon'] ) ) { return false; } // phpcs:ignore -- a view switch, nothing is saved.
+	return lbs_notate_may_use();
+}
+
+add_filter( 'lbs_notate_who', function () { return leithbass_notate_who(); } );
+add_filter( 'lbs_notate_url', function ( $url ) {
+	$page = leithbass_page_url( 'notate' );
+	return $page ? $page : $url;
+} );
+
+/** Search engines list NOTATE's page only once it's open to everyone. */
+add_filter( 'wp_robots', function ( $robots ) {
+	if ( is_page_template( 'page-templates/template-notate.php' ) && 'everyone' !== leithbass_notate_who() ) {
+		unset( $robots['index'] );
+		$robots['noindex'] = true;
+	}
+	return $robots;
+} );
+
+/**
+ * The Tools page, in the order it lists them: slug => array( name, content key of its line, label at
+ * its foot ). What isn't open yet says so; NOTATE is left out for anyone it isn't shown to.
+ */
+function leithbass_tools_list() {
+	$soon = leithbass_val( 'tools_card_soon' );
+	$free = leithbass_val( 'tool_card_free' );
+	$list = array(
+		'shed'      => array( leithbass_val( 'tool_shed_card_title' ), 'tools_shed_card', leithbass_val( 'tools_card_sessions' ) ),
+		'metronome' => array( 'Metronome', 'tool_metronome_card', $free ),
+		'drone'     => array( 'Drone', 'tool_drone_card', $free ),
+		'tuner'     => array( 'Tuner', 'tool_tuner_card', $free ),
+		'harmonic-elements' => array( 'Harmonic Elements', 'tool_harmonic_card', leithbass_harmonic_live() ? $free : $soon ),
+		'ear-trainer' => array( 'Ear Training', 'tool_ear_card', leithbass_ear_live() ? $free : $soon ),
+		'read'      => array( 'Read', 'tool_read_card', leithbass_read_live() ? $free : $soon ),
+	);
+	$who = leithbass_notate_who();
+	if ( 'me' !== $who || leithbass_notate_open() ) {
+		$list['notate'] = array( 'NOTATE', 'tools_notate_card', 'everyone' === $who ? $free : ( 'members' === $who ? leithbass_val( 'tools_card_members' ) : leithbass_val( 'tools_card_you' ) ) );
+	}
+	foreach ( $list as $slug => $tool ) {
+		if ( ! leithbass_page_url( $slug ) ) { unset( $list[ $slug ] ); }
+	}
+	return $list;
 }

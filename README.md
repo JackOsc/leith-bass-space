@@ -8,7 +8,7 @@ The code behind leithbass.space, Jack Elliot's bass teaching site in Leith, Edin
 | `theme/leithbass-theme/` | The WordPress theme |
 | `skill/leith-bass-worksheets/` | The Claude skill that makes worksheets and session notes in the house style |
 | `tests/` | Node test suites. Each takes the path to the files it checks |
-| `tools/` | Scripts that build generated files (the Guides, the sound packs) |
+| `tools/` | Scripts that build generated files (the Guides, the sound packs), and `copy-notate.py`, which copies NOTATE into the plugin |
 
 ## Releasing
 
@@ -18,6 +18,12 @@ The site takes two zips, uploaded through wp-admin, plugin first:
     cd theme  && zip -r ../leithbassX.Y.Z.zip leithbass-theme
 
 Nothing is launched by installing: each room has its own Launch tickbox in the theme.
+
+## NOTATE
+
+NOTATE, the notation editor at /notate/, is built in JackOsc/LBS_Notate. To bring a new version in:
+
+    python3 tools/copy-notate.py path/to/LBS_Notate
 
 ## Tests
 

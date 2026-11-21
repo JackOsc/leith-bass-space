@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NOTATE · Leith Bass Space</title>
+<meta name="description" content="Leith Bass Space NOTATE: bass notation and TAB in the house style.">
+<meta name="theme-color" content="#090909">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="app/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="app/icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NOTATE">
+<script>
+	/* The theme before the first paint: dark on a first visit, then the player's own choice. */
+	try { if (localStorage.getItem('lbs-notate.theme') === 'light') { document.documentElement.classList.add('theme-light'); } } catch (e) {}
+	/* The touch layout (iPad): on its own on a touch screen, or as the player last chose. */
+	try {
+		var t = localStorage.getItem('lbs-notate.touch');
+		if (t === 'on' || (t !== 'off' && window.matchMedia('(pointer: coarse)').matches)) { document.documentElement.classList.add('touch'); }
+	} catch (e) {}
+</script>
+<link rel="stylesheet" href="app/css/notate.css">
+</head>
+<body>
+<header class="nt-top">
+	<div class="nt-brand" aria-label="Leith Bass Space NOTATE"><span class="k">Leith Bass Space</span><span class="n">NOTATE<b>.</b></span></div>
+	<nav class="nt-tabs" role="tablist" id="tabs"></nav>
+	<div class="nt-doc">
+		<span class="t" id="docTitle">Untitled study</span><span class="s" id="docState"></span>
+		<button class="nt-pill" id="modePill" type="button" title="Note input (N)"><span class="dot"></span><span>Note input</span></button>
+	</div>
+</header>
+<div class="nt-ribbon" id="ribbon" role="toolbar" aria-label="Commands"></div>
+<main class="nt-main">
+	<div class="nt-desk" id="desk" tabindex="0" aria-label="The score. Press N for note input, then type note names A to G; the question mark key lists every shortcut.">
+		<div class="nt-pages" id="pages"></div>
+	</div>
+	<div class="nt-scrim" id="scrim"></div>
+	<div class="nt-side" id="side" aria-label="Inspector">
+		<div class="nt-side-head"><span>Inspector</span><button type="button" id="sideClose" aria-label="Close the inspector">×</button></div>
+		<div class="nt-keypad" id="keypad" aria-label="Keypad"></div>
+		<aside class="nt-inspector" id="inspector" aria-label="Inspector"></aside>
+	</div>
+</main>
+<div class="nt-dock" id="dock" aria-label="Note keypad"></div>
+<footer class="nt-status" id="status"></footer>
+<div class="nt-entry" id="entry"><span id="entryLabel">Chord</span><input id="entryInput" type="text" autocomplete="off" spellcheck="false" aria-label="Text"></div>
+<dialog id="dialog"></dialog>
+<style id="nt-sel-style"></style>
+
+<script src="app/js/fonts.js"></script>
+<script src="app/vendor/read/rd-glyphs.js"></script>
+<script src="app/vendor/read/rd-music.js"></script>
+<script src="app/vendor/read/rd-stave.js"></script>
+<script src="app/js/model.js"></script>
+<script src="app/js/layout.js"></script>
+<script src="app/js/editor.js"></script>
+<script src="app/js/playback.js"></script>
+<script src="app/js/io.js"></script>
+<script src="app/js/examples.js"></script>
+<script src="app/js/app.js"></script>
+</body>
+</html>

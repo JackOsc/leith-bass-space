@@ -242,6 +242,27 @@ function leithbass_content_registry() {
 		'tool_shed_card' => array( 'Free tools pages', 'More tools: the Shed in a line', 'text', 'The whole set of practice tools, for pupils. Have a go with the demo.' ),
 		'tool_shed_card_go' => array( 'Free tools pages', 'More tools: the line at the foot of the Shed', 'text', 'Try the Shed' ),
 
+		/* ---- Tools page: every tool in one place, under its own menu item (3.22.0) ---- */
+		'tools_page_h1' => array( 'Tools page', 'Page heading', 'text', 'Tools for practising, hearing, reading and writing music on the bass' ),
+		'tools_intro' => array( 'Tools page', 'Opening text', 'textarea', 'Everything I&rsquo;ve made for working on the bass between sessions, in one place. The metronome, the drone and the tuner are free for anyone. The Shed puts them together with a practice diary, a habit tracker and more, for the people I teach. The trainers work on your ear, on chord changes and on your reading.' ),
+		'tools_shed_card' => array( 'Tools page', 'The Shed in a line', 'text', 'The metronome, drone and tuner with a practice diary, a habit tracker, a recorder and backing tracks, as an app on your phone. Have a go with the demo.' ),
+		'tools_notate_card' => array( 'Tools page', 'NOTATE in a line', 'text', 'Notation and TAB for bass, typed in or tapped in on an iPad, and engraved in the house style.' ),
+		'tools_card_sessions' => array( 'Tools page', 'Label at the foot of the Shed', 'text', 'With sessions' ),
+		'tools_card_soon' => array( 'Tools page', 'Label at the foot of a tool not open yet', 'text', 'Coming soon' ),
+		'tools_card_members' => array( 'Tools page', 'Label at the foot of NOTATE when it is for members', 'text', 'For members' ),
+		'tools_card_you' => array( 'Tools page', 'Label at the foot of NOTATE while only you can open it', 'text', 'Only you can see this' ),
+
+		/* ---- NOTATE page: what anyone who can't open NOTATE gets (3.22.0) ---- */
+		'notate_page_h1' => array( 'NOTATE page', 'Page heading', 'text', 'Notation and TAB for bass, in the Leith Bass Space style' ),
+		'notate_intro' => array( 'NOTATE page', 'Opening text', 'textarea', 'NOTATE is the notation editor I write my session material in. Type a line in from the keyboard, or tap it in on an iPad, and it comes out engraved the way the music on this site looks: notation first, TAB underneath when you want it, and nothing on the page that doesn&rsquo;t need to be there.' ),
+		'notate_how_sub' => array( 'NOTATE page', 'What it does: subheading', 'text', 'What it does' ),
+		'notate_how_title' => array( 'NOTATE page', 'What it does: heading', 'text', 'A clean copy, quickly' ),
+		'notate_how_body' => array( 'NOTATE page', 'What it does: text', 'textarea', 'It does one job: getting a bass line, a study or an exercise from a scrap of manuscript into a clean copy you can play from, print or send.' ),
+		'notate_points' => array( 'NOTATE page', 'What it does (one per line; the name goes before a colon)', 'points', 'Quick to write in: note names from the keyboard and lengths from the number keys, as in Sibelius. On an iPad, a keypad along the bottom, and the Pencil writes on the staff.' . "\n" . 'Lays itself out: the spacing, the line breaks and the pages look after themselves, and nothing collides.' . "\n" . 'TAB for four and six strings: worked out for you in a sensible position, and hidden with one key, so the reading comes first.' . "\n" . 'Bass notation: hammer-ons, pull-offs, slides, ghost notes, harmonics, fingering, chord symbols and a second voice.' . "\n" . 'Hear it: play back what you&rsquo;ve written, with a count in, swing and the repeats.' . "\n" . 'Out to anywhere: print it or save a PDF, a picture of each page, or MusicXML for other programs.' ),
+		'notate_me_body' => array( 'NOTATE page', 'While only you can open it: text', 'textarea', 'It isn&rsquo;t open to anyone else yet.' ),
+		'notate_members_body' => array( 'NOTATE page', 'When it is for members: text', 'textarea', 'NOTATE is for the people I have sessions with. Sign in to the member portal, then come back to this page.' ),
+		'notate_members_signin' => array( 'NOTATE page', 'When it is for members: button label', 'text', 'Member sign in' ),
+
 		/* ---- FAQ page (3.7.0) ----
 		 * Each group's text is a run of questions (Heading 3) and answers
 		 * (paragraphs). The same text feeds the FAQ structured data. */
@@ -343,6 +364,10 @@ function leithbass_content_registry() {
 		'seo_ear_desc' => array( 'SEO', 'Ear Training: description', 'plain_textarea', 'Ear training for bass players that never loses the tone centre. Intervals, chord flavours, scales, inversions, lines and progressions, answered by tapping, on a fretboard or on your own bass, and a room to jam over the home chords.' ),
 		'seo_read_title' => array( 'SEO', 'Read: search title', 'text', 'Read: Reading Notation for Bass Players | The Leith Bass Space' ),
 		'seo_read_desc' => array( 'SEO', 'Read: description', 'plain_textarea', 'Learn to read music on the bass: the bass clef, rhythm, keys and sight reading, with a trainer that times every answer and maps how well you know each note on your neck.' ),
+		'seo_tools_title' => array( 'SEO', 'Tools: search title', 'text', 'Tools: Free Practice Tools and Trainers for Bass | The Leith Bass Space' ),
+		'seo_tools_desc' => array( 'SEO', 'Tools: description', 'plain_textarea', 'A free metronome, drone and tuner for bass players, trainers for the ear, chord changes and reading, and the Shed, the practice app for pupils of Jack Elliot in Leith, Edinburgh.' ),
+		'seo_notate_title' => array( 'SEO', 'NOTATE: search title', 'text', 'NOTATE: Notation and TAB for Bass | The Leith Bass Space' ),
+		'seo_notate_desc' => array( 'SEO', 'NOTATE: description', 'plain_textarea', 'NOTATE writes bass notation and TAB, typed in or tapped in on an iPad, laid out and engraved in the Leith Bass Space style.' ),
 		'seo_tool_metronome_title' => array( 'SEO', 'Metronome: search title', 'text', 'Free Online Metronome with Random Mute and Click Up | The Leith Bass Space' ),
 		'seo_tool_metronome_desc' => array( 'SEO', 'Metronome: description', 'plain_textarea', 'A free online metronome that drops beats so your own time takes over: random mute, gradual mute, Click up to build speed, and a house drummer. No sign up.' ),
 		'seo_tool_drone_title' => array( 'SEO', 'Drone: search title', 'text', 'Free Online Drone: A Tanpura on Any Note | The Leith Bass Space' ),

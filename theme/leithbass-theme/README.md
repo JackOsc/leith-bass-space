@@ -130,6 +130,15 @@ All bundled photos are pre-optimised responsive WebP files in `assets/img`. Repl
 5. Test one public URL with Google Rich Results Test or Schema Markup Validator. Add the optional public telephone number and Google Business Profile URL in **Links & footer** when available; the visible contact details and schema update together.
 6. Check the currently installed WordPress version against the theme header before raising the `Tested up to` value; this release keeps the last verified value rather than claiming an untested compatibility level.
 
+## Version 3.22.0
+
+Goes with **Leith Bass Members 1.15.0**. Install the plugin first, then the theme. Built on 3.21.0.
+
+- **A Tools item in the menu**, beside Approach. Its dropdown: the Tools page, the Shed, Harmonic Elements, Ear Training, Read and NOTATE. Approach keeps My approach, the Portal and the FAQ. The phone menu and the footer follow.
+- **The Tools page** (`/tools/`, `template-tools.php`): every tool as a card saying at its foot whether it's free to use, with sessions, coming soon or for members. Its wording is under Leith Bass Content, Tools page.
+- **NOTATE** (`/notate/`, `template-notate.php`): Jack's notation editor, served by the plugin. Leith Bass Content, NOTATE, chooses who can open it: only Jack (the default), Jack and members, or everyone. Whoever can open it gets the app, full screen; everyone else gets a page saying what it is (and, when it's for members, a sign in button). While it is Jack's alone it is left out of other people's menus and asked not to be listed by search engines. `?coming-soon` shows an administrator the page everyone else gets.
+- The pages are made by the usual setup on the first admin visit after the update. Checked against stubs, not on WordPress.
+
 ## Version 3.21.0
 
 Goes with **Leith Bass Members 1.14.0**. Install the plugin first, then the theme. Built on 3.20.0.
