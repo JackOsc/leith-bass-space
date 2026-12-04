@@ -34,14 +34,15 @@
 	function session(k, v) { try { if (v === undefined) { return root.sessionStorage.getItem(k); } root.sessionStorage.setItem(k, v); } catch (e) { return null; } return null; }
 
 	/* A copy of the score in the browser. Returns false if the browser wouldn't keep it. */
+	function cloudOf(file) { return file && file.cloud ? { etag: file.etag || '' } : null; } // a file in Jack's Nextcloud folder (cloud.js)
 	IO.autosave = function (score, file, dirty) {
-		var ok = IO.store.set(COPY + score.id, JSON.stringify({ score: score, name: file && file.name, dirty: !!dirty, at: Date.now() }));
+		var ok = IO.store.set(COPY + score.id, JSON.stringify({ score: score, name: file && file.name, cloud: cloudOf(file), dirty: !!dirty, at: Date.now() }));
 		if (!ok) {
 			// make room: the oldest copies of other scores go first
 			var copies = IO.store.keys().filter(function (k) { return k.indexOf(COPY) === 0 && k !== COPY + score.id; })
 				.map(function (k) { var o = null; try { o = JSON.parse(IO.store.get(k)); } catch (e) { /* broken */ } return { k: k, at: o ? o.at : 0 }; })
 				.sort(function (a, b) { return a.at - b.at; });
-			while (!ok && copies.length) { IO.store.del(copies.shift().k); ok = IO.store.set(COPY + score.id, JSON.stringify({ score: score, name: file && file.name, dirty: !!dirty, at: Date.now() })); }
+			while (!ok && copies.length) { IO.store.del(copies.shift().k); ok = IO.store.set(COPY + score.id, JSON.stringify({ score: score, name: file && file.name, cloud: cloudOf(file), dirty: !!dirty, at: Date.now() })); }
 		}
 		if (ok) { IO.store.set(LAST, score.id); session(WIN, score.id); }
 		return ok;
@@ -89,8 +90,8 @@
 			return list.sort(function (a, b) { return b.at - a.at; }).slice(0, 12);
 		}).catch(function () { try { return JSON.parse(IO.store.get(OLD_RECENT) || '[]'); } catch (e) { return []; } });
 	};
-	IO.remember = function (score, name) {
-		var entry = { id: score.id, title: score.meta.title, name: name || null, at: Date.now(), score: NM.clone(score) };
+	IO.remember = function (score, name, file) {
+		var entry = { id: score.id, title: score.meta.title, name: name || null, cloud: cloudOf(file), at: Date.now(), score: NM.clone(score) };
 		return idb('recent', 'readwrite', function (st) { return st.put(entry, score.id); }).then(function () {
 			return idb('recent', 'readonly', function (st) { return st.getAll(); }).then(function (all) {
 				all = (all || []).sort(function (a, b) { return b.at - a.at; });
@@ -187,16 +188,17 @@
 	/* ---------- Read's notation string ---------- */
 
 	IO.readFigure = function (score) {
-		var nt = NM.toNotation(score);
+		var nt = NM.toNotation(score), wasGrand = score.setup.clef === 'grand';
 		var spec = { notes: nt.src, clef: score.setup.clef, key: score.setup.key, time: score.setup.time };
 		if (score.view.tab && score.setup.clef === 'bass') { spec.tab = true; if (score.setup.strings !== 4) { spec.strings = score.setup.strings; } }
 		if (score.meta.tempo) { spec.tempo = score.meta.tempo; }
 		var left = [];
+		if (wasGrand && (nt.voices.treble.two || nt.voices.bass.two)) { left.push('the second voice on each staff (Read\'s grand staff has one voice a staff)'); }
 		if (nt.voice2) { left.push('the second voice'); }
 		if (nt.changes) { left.push('key and time changes'); }
 		if (nt.pickup) { left.push('the pickup (Read draws it as a short first bar)'); }
 		if (nt.fingers || nt.above || nt.stringNums) { left.push('fingering, string numbers and words above the staff'); }
-		return { src: nt.src, spec: spec, left: left };
+		return { src: wasGrand ? JSON.stringify(nt.src) : nt.src, spec: spec, left: left };
 	};
 
 	/* ---------- MusicXML, for other notation programs ---------- */
@@ -224,7 +226,8 @@
 		if (score.meta.subtitle) { out.push('<movement-title>' + x(score.meta.subtitle) + '</movement-title>'); }
 		out.push('<identification>' + (score.meta.composer ? '<creator type="composer">' + x(score.meta.composer) + '</creator>' : '') + (score.meta.copyist ? '<rights>' + x(score.meta.copyist) + '</rights>' : '') +
 			'<encoding><software>Leith Bass Space NOTATE</software><encoding-date>' + new Date().toISOString().slice(0, 10) + '</encoding-date></encoding></identification>');
-		var name = su.clef === 'bass' ? su.strings + '-string bass' : 'Bass (treble clef)';
+		var name = su.clef === 'grand' ? 'Piano' : su.clef === 'treble' ? 'Bass (treble clef)' : su.strings + '-string bass';
+		var grand = su.clef === 'grand', VS = NM.voicesOf(score), staffNo = function (v) { return v >= 3 ? 2 : 1; };
 		out.push('<part-list><score-part id="P1"><part-name>' + x(name) + '</part-name></score-part></part-list>');
 		out.push('<part id="P1">');
 		score.bars.forEach(function (bar, bi) {
@@ -237,7 +240,8 @@
 				out.push('<attributes>' + (bi === 0 ? '<divisions>480</divisions>' : '') +
 					(bi === 0 || k !== ksig ? '<key><fifths>' + k + '</fifths><mode>' + su.mode + '</mode></key>' : '') +
 					(bi === 0 || t !== tsig ? '<time' + (mt.sym === 'C' ? ' symbol="common"' : mt.sym === 'C|' ? ' symbol="cut"' : '') + '><beats>' + mt.n + '</beats><beat-type>' + mt.d + '</beat-type></time>' : '') +
-					(bi === 0 ? (su.clef === 'bass' ? '<clef><sign>F</sign><line>4</line></clef><transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>' : '<clef><sign>G</sign><line>2</line><clef-octave-change>-2</clef-octave-change></clef>') : '') +
+					(bi === 0 && grand ? '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>' : '') +
+					(bi === 0 && !grand ? (su.clef === 'bass' ? '<clef><sign>F</sign><line>4</line></clef><transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>' : '<clef><sign>G</sign><line>2</line><clef-octave-change>-2</clef-octave-change></clef>') : '') +
 					'</attributes>');
 				tsig = t; ksig = k;
 			}
@@ -254,9 +258,13 @@
 				if (m === 'segno') { out.push('<direction placement="above"><direction-type><segno/></direction-type></direction>'); }
 				else if (m === 'coda') { out.push('<direction placement="above"><direction-type><coda/></direction-type></direction>'); }
 			});
-			[1, 2].forEach(function (v) {
+			var wrote = false;
+			VS.forEach(function (v) {
 				var list = NM.itemsOf(bar, v);
-				if (v === 2) { if (!list) { return; } out.push('<backup><duration>' + L + '</duration></backup>'); }
+				if (v > 1 && !list && !(grand && v === 3)) { return; }
+				if (!list) { list = [{ k: 'r', d: 'w', dots: 0, full: true }]; } // the bass staff with nothing in this bar
+				if (wrote) { out.push('<backup><duration>' + L + '</duration></backup>'); }
+				wrote = true;
 				list.forEach(function (it, ii) {
 					var dur = NM.ticksOf(it, L);
 					if (it.sym && v === 1) { out.push(harmony(it.sym)); }
@@ -276,9 +284,11 @@
 						n += '<voice>' + v + '</voice>';
 						if (!it.full) { n += '<type>' + XML_TYPE[it.d] + '</type>' + (it.dots ? '<dot/>' : '') + (it.dots === 2 ? '<dot/>' : ''); }
 						if (it.tup) { n += '<time-modification><actual-notes>' + it.tup.n + '</actual-notes><normal-notes>' + it.tup.s + '</normal-notes></time-modification>'; }
-						if (it.k === 'n') { n += '<stem>' + (v === 2 ? 'down' : NM.itemsOf(bar, 2) ? 'up' : 'auto').replace('auto', RDM.parse(it.p[0]).step >= RDM.parse(su.clef === 'bass' ? 'D3' : 'B4').step ? 'down' : 'up') + '</stem>'; }
+						var pair = v === 1 ? 2 : v === 3 ? 4 : 0;
+						if (it.k === 'n') { n += '<stem>' + (v === 2 || v === 4 ? 'down' : pair && NM.itemsOf(bar, pair) ? 'up' : 'auto').replace('auto', RDM.parse(it.p[0]).step >= RDM.parse(su.clef === 'treble' || (grand && v < 3) ? 'B4' : 'D3').step ? 'down' : 'up') + '</stem>'; }
 						if (it.ghost) { n += '<notehead>x</notehead>'; }
 						else if (it.harm) { n += '<notehead>diamond</notehead>'; }
+						if (grand) { n += '<staff>' + staffNo(v) + '</staff>'; }
 						var nots = '';
 						if (it.k === 'n' && tied[key]) { nots += '<tied type="stop"/>'; }
 						if (it.k === 'n' && it.tie) { nots += '<tied type="start"/>'; }
@@ -399,7 +409,7 @@
 		if (score.setup.strings !== 4) {
 			g.instrument = { name: score.setup.strings + '-string bass', writtenOctaveOffset: 12, strings: tun.map(function (L2, k2) { return { name: L2, openMidi: OPEN_MIDI[score.setup.strings][k2] }; }) };
 		}
-		if (score.setup.clef !== 'bass') { w('Treble clef (worksheet grooves are bass clef)'); }
+		if (score.setup.clef !== 'bass') { w((score.setup.clef === 'grand' ? 'The grand staff' : 'Treble clef') + ' (worksheet grooves are bass clef)'); }
 		return { json: g, warnings: Object.keys(warn) };
 	};
 

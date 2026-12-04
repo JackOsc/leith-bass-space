@@ -1,2 +1,2 @@
-NOTATE 0.3.0, copied from JackOsc/LBS_Notate (branch release-0.3.0, commit 6ecc84c) by tools/copy-notate.py.
+NOTATE 0.6.1, copied from JackOsc/LBS_Notate (branch main, commit 5ca4fa5) by tools/copy-notate.py.
 Change it there and copy it again: this folder is replaced whole.

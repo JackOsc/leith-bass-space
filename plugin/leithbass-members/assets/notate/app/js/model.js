@@ -4,11 +4,11 @@
 
    A score is plain JSON, saved as a .lbsn file:
 
-     { format: 'lbs-notate', version: 2, id, modified,
+     { format: 'lbs-notate', version: 3, id, modified,
        meta:  { title, subtitle, composer, copyist, tempo, style },
-       setup: { strings: 4|5|6, frets: 20|21|22|24, clef: 'bass'|'treble', key: -7..7, mode: 'major'|'minor', time: '4/4' },
+       setup: { strings: 4|5|6, frets: 20|21|22|24, clef: 'bass'|'treble'|'grand', key: -7..7, mode: 'major'|'minor', time: '4/4' },
        view:  { tab, names, counts, barNumbers, stringNums, staffSpace, spacing, systemGap, barsPerSystem, justify },
-       bars:  [ { items: [...], v2: [...], start, end, volta, rehearsal, marks: [], brk, time, key, len } ] }
+       bars:  [ { items: [...], v2: [...], v3: [...], v4: [...], start, end, volta, rehearsal, marks: [], brk, time, key, len } ] }
 
    A bar's time and key are a change starting at that bar (bar 0 takes the setup's). The first
    bar's len, when set, makes it a pickup that many ticks long. v2 holds a second voice (stems
@@ -17,12 +17,23 @@
    An item is a note, rest or slash:
 
      { k: 'n' | 'r' | 's' | 't',  p: ['E2'] (written pitch, notes only), d: 'w'|'h'|'q'|'8'|'16'|'32', dots,
-       full (a whole bar's rest), tie, art: ['accent','staccato','tenuto','fermata'], ghost, slide, harm,
+       full (a whole bar's rest), kept (a rest written as it is, not regrouped: format 4), tie, art: ['accent','staccato','tenuto','fermata'], ghost, slide, harm,
        slap: 'T'|'P', courtesy, pos: {s:'A', f:3} (the string, fixed by hand), sym (chord symbol), dyn,
        text (under the note), above (words over the staff: rit., sim.), finger ('1' to '4'),
-       tup: {id, n, s} (n in the space of s), slurS, slurE, hair: 'cresc'|'dim', hairEnd, ova }
+       tup: {id, n, s} (n in the space of s), slurS, slurE, hair: 'cresc'|'dim', hairEnd, ova,
+       figs: [{t, f}] (figured bass: f as written, '6/4', '#', '7'; t in ticks from the note's start) }
 
    Pitches are WRITTEN pitch, as Read has them: the open E string is E2 and sounds E1.
+
+   The clef 'grand' is a piano's grand staff: pitch as written is pitch as heard, any of the 88
+   keys (A0 to C8), no strings, no TAB. It has four voices: 1 and 2 on the treble staff, 3 and 4
+   on the bass staff (the second of a staff stems down when both are there). Format 3 added it.
+
+   Rests come two ways. The gaps NOTATE leaves (a bar not yet written, what is left when a note is
+   shortened or deleted) are filled with rests by the beat, and written again whenever the bar
+   changes. A rest the player writes (a rest in note input, a note made a rest, a rest given a
+   length) is kept: it stays the value it was written as, a dotted quaver rest on the beat, say,
+   or two crotchet rests side by side, until something is written over it. Format 4 added kept.
 
    Bars are always full, as in Sibelius: writing a note overwrites what was there, a gap is
    filled with rests, and a note too long for what is left of a bar carries on, tied, into the
@@ -35,7 +46,12 @@
 	'use strict';
 	var M = root.RDM || (typeof require === 'function' ? require('../vendor/read/rd-music.js') : null);
 
-	var VERSION = 2, V2 = 100000;
+	var VERSION = 4, V2 = 100000;
+	var PIANO = ['A0', 'C8'];
+	/* The voices a score has: four on a grand staff, two otherwise. */
+	function voicesOf(score) { return score && score.setup && score.setup.clef === 'grand' ? [1, 2, 3, 4] : [1, 2]; }
+	/* On a grand staff, the staff a voice is on. */
+	function staffOf(score, v) { return score.setup.clef !== 'grand' ? score.setup.clef : v >= 3 ? 'bass' : 'treble'; }
 	var Q = 480;
 	var DUR_T = { w: 1920, h: 960, q: 480, '8': 240, '16': 120, '32': 60 };
 	var DURS = ['w', 'h', 'q', '8', '16', '32'];
@@ -137,7 +153,7 @@
 			format: 'lbs-notate', version: VERSION, id: newId(), modified: Date.now(),
 			meta: { title: o.title || 'Untitled study', subtitle: o.subtitle || '', composer: o.composer || '', copyist: o.copyist || '', tempo: o.tempo || null, style: o.style || '' },
 			setup: { strings: o.strings || 4, frets: o.frets || 24, clef: o.clef || 'bass', key: o.key || 0, mode: o.mode || 'major', time: o.time || '4/4' },
-			view: { tab: o.tab !== false, names: false, counts: false, barNumbers: true, stringNums: true, staffSpace: 1.8, spacing: 1, systemGap: 9, barsPerSystem: o.barsPerSystem || 0, justify: 0.7 },
+			view: { tab: o.tab !== false && (o.clef || 'bass') === 'bass', names: false, counts: false, barNumbers: true, stringNums: true, staffSpace: 1.8, spacing: 1, systemGap: 9, barsPerSystem: o.barsPerSystem || 0, justify: 0.7 },
 			bars: []
 		};
 		for (var i = 0; i < (o.bars == null ? 8 : o.bars); i++) { s.bars.push(emptyBar()); }
@@ -163,11 +179,14 @@
 
 	/* ---------- where things are ---------- */
 
-	function itemsOf(bar, v) { return v === 2 ? bar.v2 || null : bar.items; }
-	/* A bar's items in a voice, made if the second voice has none there yet. */
+	/* Voice 1 is bar.items, always there; voices 2 to 4 are bar.v2 to bar.v4, there only in the
+	   bars where they have something. */
+	function itemsOf(bar, v) { return !v || v === 1 ? bar.items : bar['v' + v] || null; }
+	function setItems(bar, v, list) { if (!v || v === 1) { bar.items = list; } else { bar['v' + v] = list; } }
+	/* A bar's items in a voice, made if that voice has none there yet. */
 	function voiceItems(score, bi, v) {
 		var bar = score.bars[bi];
-		if (v === 2 && !bar.v2) { bar.v2 = emptyItems(); if (barLen(score, bi) !== nominalLen(score, bi)) { bar.v2 = [{ k: 'r', _span: barLen(score, bi) }]; } }
+		if (v > 1 && !bar['v' + v]) { bar['v' + v] = emptyItems(); if (barLen(score, bi) !== nominalLen(score, bi)) { bar['v' + v] = [{ k: 'r', _span: barLen(score, bi) }]; } }
 		return itemsOf(bar, v);
 	}
 	function starts(bar, L, v) { var t = 0; return (itemsOf(bar, v) || []).map(function (it) { var s = t; t += ticksOf(it, L); return s; }); }
@@ -183,28 +202,31 @@
 	}
 	function startOf(score, bi, ii, v) { return starts(score.bars[bi], barLen(score, bi), v)[ii]; }
 	function getItem(score, r) { if (!r || !score.bars[r.bi]) { return null; } var l = itemsOf(score.bars[r.bi], r.v); return l ? l[r.ii] || null : null; }
-	/* Every item of a voice in order (the second voice: only the bars that have one). */
+	/* Every item of a voice in order (voices 2 to 4: only the bars that have them). */
 	function flat(score, v) {
 		var out = [];
-		score.bars.forEach(function (b, bi) { var l = itemsOf(b, v); if (l) { l.forEach(function (it, ii) { out.push({ bi: bi, ii: ii, v: v === 2 ? 2 : 1, item: it }); }); } });
+		v = v || 1;
+		score.bars.forEach(function (b, bi) { var l = itemsOf(b, v); if (l) { l.forEach(function (it, ii) { out.push({ bi: bi, ii: ii, v: v, item: it }); }); } });
 		return out;
 	}
-	/* How many hidden rests the engraver gets in a bar where the second voice is silent. */
-	function hiddenCount(score, bi) { var L = barLen(score, bi); return L === 1920 ? 1 : restValues(score, 0, L, bi).length; }
-	/* The engraver's number for an item. */
+	/* How many rests the engraver gets in a bar where a voice is silent: hidden ones for a second
+	   voice, one whole-bar rest for the bass staff's first voice (3) on a grand staff. */
+	function hiddenCount(score, bi, v) { if (v === 3) { return 1; } var L = barLen(score, bi); return L === 1920 ? 1 : restValues(score, 0, L, bi).length; }
+	/* The engraver's number for an item: voice v's items are numbered from (v - 1) * 100000. */
 	function indexOf(score, bi, ii, v) {
 		var n = 0, b;
-		if (v === 2) { for (b = 0; b < bi; b++) { n += score.bars[b].v2 ? score.bars[b].v2.length : hiddenCount(score, b); } return V2 + n + ii; }
+		if (v > 1) { for (b = 0; b < bi; b++) { var lv = itemsOf(score.bars[b], v); n += lv ? lv.length : hiddenCount(score, b, v); } return (v - 1) * V2 + n + ii; }
 		for (b = 0; b < bi; b++) { n += score.bars[b].items.length; }
 		return n + ii;
 	}
 	function fromIndex(score, n) {
 		var b;
 		if (n >= V2) {
-			n -= V2;
+			var v = Math.floor(n / V2) + 1;
+			n -= (v - 1) * V2;
 			for (b = 0; b < score.bars.length; b++) {
-				var len2 = score.bars[b].v2 ? score.bars[b].v2.length : hiddenCount(score, b);
-				if (n < len2) { return score.bars[b].v2 ? { bi: b, ii: n, v: 2 } : null; }
+				var lv = itemsOf(score.bars[b], v), len2 = lv ? lv.length : hiddenCount(score, b, v);
+				if (n < len2) { return lv ? { bi: b, ii: n, v: v } : null; }
 				n -= len2;
 			}
 			return null;
@@ -216,7 +238,7 @@
 	/* ---------- tidying ---------- */
 
 	function plainRest(it) {
-		return it.k === 'r' && !it.tup && !it.sym && !it.dyn && !it.text && !it.above && !(it.art && it.art.length) && !it.hair && !it.hairEnd;
+		return it.k === 'r' && !it.kept && !it.tup && !it.sym && !it.dyn && !it.text && !it.above && !(it.art && it.art.length) && !it.hair && !it.hairEnd;
 	}
 	/* Runs of plain rests are written again from scratch, so rests always read by the beat; a
 	   tuplet left with nothing but rests goes back to being a plain gap; a second voice left
@@ -251,9 +273,9 @@
 		flush();
 		if (pos < L) { restValues(score, pos, L - pos, bi).forEach(function (val) { var r = { k: 'r', d: val.d, dots: val.dots }; if (val.full) { r.full = true; } out.push(r); }); }
 		if (!out.length) { out = emptyItems(); }
-		if (v === 2) {
-			if (out.every(function (it) { return plainRest(it); })) { delete bar.v2; return bar; }
-			bar.v2 = out;
+		if (v > 1) {
+			if (out.every(function (it) { return plainRest(it); })) { delete bar['v' + v]; return bar; }
+			bar['v' + v] = out;
 		} else { bar.items = out; }
 		return bar;
 	}
@@ -287,7 +309,7 @@
 					vals.forEach(function (val, j) {
 						var c = clone(it); c.d = val.d; c.dots = val.dots; delete c.full;
 						c.tie = j < vals.length - 1 ? true : false;
-						if (j > 0) { delete c.sym; delete c.dyn; delete c.text; delete c.above; delete c.finger; delete c.slurS; delete c.hair; }
+						if (j > 0) { delete c.sym; delete c.dyn; delete c.text; delete c.above; delete c.finger; delete c.slurS; delete c.hair; delete c.figs; }
 						before.push(c);
 					});
 				} else { before.push({ k: 'r', _span: a - s }); }
@@ -295,7 +317,7 @@
 			if (e > b) { after.push({ k: 'r', _span: e - b }); }
 		});
 		var all = before.concat(newItems, after);
-		if (v === 2) { bar.v2 = all; } else { bar.items = all; }
+		setItems(bar, v, all);
 		tidyBar(score, bi, v);
 	}
 
@@ -305,7 +327,7 @@
 		if (!it.art) { it.art = []; }
 		return it;
 	}
-	function refOf(score, bi, it, v) { var l = itemsOf(score.bars[bi], v); var ii = l ? l.indexOf(it) : -1; return ii < 0 ? null : { bi: bi, ii: ii, v: v === 2 ? 2 : 1 }; }
+	function refOf(score, bi, it, v) { var l = itemsOf(score.bars[bi], v); var ii = l ? l.indexOf(it) : -1; return ii < 0 ? null : { bi: bi, ii: ii, v: v || 1 }; }
 
 	/* Write one event (a note, rest or slash with d and dots) at a place, Sibelius fashion.
 	   Inside a tuplet the event fills the next slot of it, whatever its own length.
@@ -322,7 +344,7 @@
 			itemsOf(score.bars[bi], v)[at.i] = slot;
 			tidyBar(score, bi, v);
 			var nt = tick + ticksOf(slot, L);
-			return { bi: nt >= L ? bi + 1 : bi, tick: nt >= L ? 0 : nt, item: slot, bar: bi, ii: itemsOf(score.bars[bi], v).indexOf(slot), v: v === 2 ? 2 : 1 };
+			return { bi: nt >= L ? bi + 1 : bi, tick: nt >= L ? 0 : nt, item: slot, bar: bi, ii: itemsOf(score.bars[bi], v).indexOf(slot), v: v || 1 };
 		}
 		var len = baseTicks(ev.d, ev.dots);
 		var first = null, firstBar = bi, cur = bi, t = tick, left = len, wantTie = !!ev.tie;
@@ -349,14 +371,16 @@
 		var nextBi = cur, nextTick = t;
 		if (nextTick >= barLen(score, cur)) { nextBi = cur + 1; nextTick = 0; }
 		var r = refOf(score, firstBar, first, v);
-		return { bi: nextBi, tick: nextTick, item: first, bar: firstBar, ii: r ? r.ii : -1, v: v === 2 ? 2 : 1 };
+		return { bi: nextBi, tick: nextTick, item: first, bar: firstBar, ii: r ? r.ii : -1, v: v || 1 };
 	}
 
 	/* A note (or rest) becomes a rest of the same length; a tuplet keeps its slot. */
-	function clear(score, bi, ii, v) {
+	/* A note gone: a gap (rests by the beat), or with keep a rest of the note's own value, kept. */
+	function clear(score, bi, ii, v, keep) {
 		var bar = score.bars[bi], list = itemsOf(bar, v), it = list && list[ii], L = barLen(score, bi);
 		if (!it) { return; }
 		if (it.tup) { list[ii] = { k: 'r', d: it.d, dots: it.dots, tup: it.tup, art: [] }; }
+		else if (keep && !it.full) { list[ii] = { k: 'r', d: it.d, dots: it.dots, kept: true, art: [] }; }
 		else { list[ii] = { k: 'r', _span: ticksOf(it, L) }; }
 		// a tie into this note has nothing to go to now
 		var prev = previous(score, bi, ii, v); if (prev && prev.item.tie && prev.item.k === 'n') { prev.item.tie = false; }
@@ -381,6 +405,7 @@
 		var t = startOf(score, bi, ii, v);
 		var ev = clone(it); delete ev.full; ev.d = d; ev.dots = dots || 0;
 		if (ev.k === 'r' && it.full) { ev.art = []; }
+		if (ev.k === 'r') { ev.kept = true; } // a rest given a length is the player's: it keeps it
 		return writeAt(score, bi, t, ev, v);
 	}
 
@@ -414,17 +439,18 @@
 	var START_MARKS = ['start', 'volta', 'rehearsal', 'brk', 'key', 'time'];
 	function rebar(score, from, opts) {
 		from = from || 0; opts = opts || {};
-		if (score.bars.slice(from).some(function (b) { return b.items.concat(b.v2 || []).some(function (it) { return it.tup; }); })) {
+		var VS = voicesOf(score);
+		if (score.bars.slice(from).some(function (b) { return VS.some(function (v) { return (itemsOf(b, v) || []).some(function (it) { return it.tup; }); }); })) {
 			throw new Error('Tuplets can\'t be rebarred yet: take out the tuplets from bar ' + (from + 1) + ' on first');
 		}
-		var tl = { 1: [], 2: [] }, marks = [], t0 = 0, moved = [];
+		var tl = { 1: [], 2: [], 3: [], 4: [] }, marks = [], t0 = 0, moved = [];
 		for (var bi = from; bi < score.bars.length; bi++) {
 			var bar = score.bars[bi], L = barLen(score, bi), sm = {};
 			START_MARKS.forEach(function (k) { if (bar[k] != null && !(bi === from && k === 'time')) { sm[k] = bar[k]; } });
 			if (bar.marks.length) { sm.marks = bar.marks.slice(); }
 			if (Object.keys(sm).length) { marks.push({ t: t0, start: sm, bar: bi }); }
 			if (bar.end) { marks.push({ t: t0 + L, end: bar.end, bar: bi }); }
-			[1, 2].forEach(function (v) {
+			VS.forEach(function (v) {
 				var list = itemsOf(bar, v), tt = t0; if (!list) { return; }
 				list.forEach(function (it) { var len = ticksOf(it, L); var c = clone(it); delete c.full; c._len = len; c._t = tt; tl[v].push(c); tt += len; });
 			});
@@ -465,7 +491,7 @@
 			}
 		});
 		function locate(tick) { for (var q = built.length - 1; q >= 0; q--) { if (built[q].t <= tick) { return { bi: built[q].bi, tick: tick - built[q].t }; } } return { bi: from, tick: 0 }; }
-		[1, 2].forEach(function (v) {
+		VS.forEach(function (v) {
 			tl[v].forEach(function (it) {
 				var len = it._len, at = locate(it._t);
 				delete it._len; delete it._t;
@@ -499,7 +525,7 @@
 	/* A letter typed: the key's own accidental, in the octave nearest the note before. */
 	function pitchForLetter(L, prev, key, clef, strings, frets) {
 		var acc = M.keyAccidentals(key || 0)[L] || 0;
-		var ref = prev ? M.parse(prev).step : M.parse(clef === 'treble' ? 'B4' : 'D3').step;
+		var ref = prev ? M.parse(prev).step : M.parse(clef === 'treble' || clef === 'grand' ? 'B4' : 'D3').step;
 		var li = LETTERS.indexOf(L), best = null;
 		for (var o = 0; o <= 8; o++) {
 			var st = o * 7 + li, d = Math.abs(st - ref);
@@ -508,9 +534,11 @@
 		return clampRange(M.make(L, acc, best.o), clef, strings, frets);
 	}
 	/* Where the instrument can play: on a bass, from the open lowest string to the highest
-	   string's top fret; in treble clef, a sensible written range. */
+	   string's top fret; in treble clef, a sensible written range; on a grand staff, the piano's
+	   88 keys. */
 	function rangeOf(clef, strings, frets) {
 		if (clef === 'treble') { return [M.midi(TREBLE[0]), M.midi(TREBLE[1])]; }
+		if (clef === 'grand') { return [M.midi(PIANO[0]), M.midi(PIANO[1])]; }
 		var t = TUNINGS[strings] || TUNINGS[4];
 		return [M.midi(t[0]), M.midi(t[t.length - 1]) + (frets || 24)];
 	}
@@ -574,13 +602,13 @@
 			score.bars.forEach(function (bar) { if (bar.key != null) { bar.key = keyBy(bar.key, iv, down); } });
 		}
 		for (var bi = a; bi <= b; bi++) {
-			[1, 2].forEach(function (v) {
+			voicesOf(score).forEach(function (v) {
 				(itemsOf(score.bars[bi], v) || []).forEach(function (it) {
 					if (it.sym) { it.sym = chordBy(it.sym, iv, down); }
 					if (it.k !== 'n') { return; }
 					it.p = it.p.map(function (p) {
 						var q = simpleSpell(M.transpose(p, iv, down));
-						if (score.setup.clef === 'bass' ? !placesFor(score, q).length : !inRange(q, 'treble')) { off.push({ bi: bi, p: q }); }
+						if (score.setup.clef === 'bass' ? !placesFor(score, q).length : !inRange(q, score.setup.clef)) { off.push({ bi: bi, p: q }); }
 						return q;
 					});
 					delete it.pos;
@@ -614,7 +642,8 @@
 	   where fixed holds the places NOTATE chose itself (high notes and joins). */
 	var AUTO_MAX = 17, FINGER_CACHE = {};
 	function fingering(score, v) {
-		v = v === 2 ? 2 : 1;
+		v = v || 1;
+		if (score.setup.clef === 'grand') { return { at: {}, fixed: {} }; }
 		var f = flat(score, v), notes = [], letters = tuning(score).map(function (o) { return M.parse(o).L; });
 		f.forEach(function (e, k) { if (e.item.k === 'n' && e.item.p && e.item.p.length) { notes.push({ e: e, k: k }); } });
 		var line = notes.map(function (n) { return n.e.item.p[0]; });
@@ -677,14 +706,14 @@
 		return t;
 	}
 	function voiceString(score, v, places, extra) {
-		var toks = [], ova = false, inTup = null, map = [], fg = fingering(score, v), join = fg.fixed, n = v === 2 ? V2 : 0;
+		var toks = [], ova = false, inTup = null, map = [], fg = fingering(score, v), join = fg.fixed, n = ((v || 1) - 1) * V2;
 		if (places && score.setup.clef === 'bass') {
 			join = {};
 			Object.keys(fg.at).forEach(function (id) { var p = fg.at[id]; if (p) { join[id] = { s: p.string || stringLetter(score, p.s), f: p.f }; } });
 		}
 		score.bars.forEach(function (bar, bi) {
+			if (v === 1 || v === 3) { if (bar.start === '|:') { toks.push('|:'); } } // the first voice of each staff carries the barlines
 			if (v === 1) {
-				if (bar.start === '|:') { toks.push('|:'); }
 				if (bar.volta) { toks.push('[' + bar.volta + '.'); }
 				if (bar.rehearsal) { toks.push('#' + String(bar.rehearsal).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3)); }
 				(bar.marks || []).forEach(function (m) { toks.push('@' + m); });
@@ -692,8 +721,9 @@
 			var list = itemsOf(bar, v);
 			if (!list) {
 				// a bar where the second voice is silent: hidden rests, the bar's own length
+				// (the bass staff's first voice on a grand staff: a whole-bar rest, shown)
 				var hl = barLen(score, bi);
-				var rs = hl === 1920 ? ['r/w'] : restValues(score, 0, hl, bi).map(function (r) { return 'r/' + r.d + (r.dots ? '.' : ''); });
+				var rs = hl === 1920 || v === 3 ? ['r/w'] : restValues(score, 0, hl, bi).map(function (r) { return 'r/' + r.d + (r.dots ? '.' : ''); });
 				toks.push(rs.join(' ')); n += rs.length;
 			} else {
 				list.forEach(function (it, ii) {
@@ -714,8 +744,9 @@
 				if (inTup) { toks.push('}'); inTup = null; }
 			}
 			var last = bi === score.bars.length - 1;
-			if (!last) { toks.push(v === 1 && bar.end ? bar.end : '|'); }
-			else if (v === 1 && bar.end) { toks.push(bar.end); }
+			var host = v === 1 || v === 3;
+			if (!last) { toks.push(host && bar.end ? bar.end : '|'); }
+			else if (host && bar.end) { toks.push(bar.end); }
 		});
 		return { src: toks.join(' '), map: map };
 	}
@@ -725,30 +756,67 @@
 	   fret, so the engraver has no fingering of its own to work out. */
 	function toNotation(score, opts) {
 		opts = opts || {};
-		var fingers = {}, above = {}, nums = {}, any = { f: 0, a: 0, s: 0 };
+		var fingers = {}, above = {}, nums = {}, figures = {}, any = { f: 0, a: 0, s: 0, g: 0 };
 		var showNums = score.view.stringNums !== false && !score.view.tab && score.setup.clef === 'bass';
-		var one = voiceString(score, 1, opts.places, function (it, n) {
+		function extra(it, n) {
 			if (it.finger) { fingers[n] = it.finger; any.f = 1; }
 			if (it.above) { above[n] = it.above; any.a = 1; }
 			if (showNums && it.k === 'n' && it.pos) { var sn = stringNumber(score, it.pos.s); if (sn) { nums[n] = sn; any.s = 1; } }
-		});
+			if (it.k === 'n' && it.figs && it.figs.length) { figures[n] = it.figs.map(function (g) { return { t: g.t / Q, lines: figLines(g.f) }; }).filter(function (g) { return g.lines.length; }); any.g = 1; }
+		}
+		var one = voiceString(score, 1, opts.places, extra);
 		var out = { src: one.src, map: one.map };
+		if (score.setup.clef === 'grand') {
+			// a piano's grand staff: voices 1 and 2 on the treble staff, 3 and 4 on the bass
+			var vb = { 2: [], 3: [], 4: [] };
+			score.bars.forEach(function (b, bi) { [2, 3, 4].forEach(function (v) { if (b['v' + v]) { vb[v].push(bi); } }); });
+			var three = voiceString(score, 3, false, extra);
+			var two2 = vb[2].length ? voiceString(score, 2, false, extra) : null, four = vb[4].length ? voiceString(score, 4, false, extra) : null;
+			out.src = { treble: one.src, bass: three.src };
+			// a staff's first voice says nothing where only its second has notes (a given bass in voice 4, say)
+			var restOnly = function (l) { return !l || l.every(function (it) { return it.k === 'r'; }); };
+			var silent = function (v1, v2) { return score.bars.map(function (b, bi) { return restOnly(itemsOf(b, v1)) && !restOnly(itemsOf(b, v2)) ? bi : -1; }).filter(function (bi) { return bi >= 0; }); };
+			out.voices = { treble: { one: one.src, two: two2 && two2.src, twoBars: vb[2], oneSilent: silent(1, 2) }, bass: { one: three.src, two: four && four.src, twoBars: vb[4], oneSilent: silent(3, 4) } };
+		}
 		if (any.f) { out.fingers = fingers; }
 		if (any.a) { out.above = above; }
 		if (any.s) { out.stringNums = nums; }
+		if (any.g) { out.figures = figures; }
 		var changes = {}, anyC = false;
 		score.bars.forEach(function (b, bi) { if (bi > 0 && (b.time || b.key != null)) { changes[bi] = {}; if (b.time) { changes[bi].time = b.time; } if (b.key != null) { changes[bi].key = b.key; } anyC = true; } });
 		if (anyC) { out.changes = changes; }
 		if (score.bars[0] && score.bars[0].len) { out.pickup = true; }
 		var v2bars = [];
 		score.bars.forEach(function (b, bi) { if (b.v2) { v2bars.push(bi); } });
-		if (v2bars.length) {
+		if (v2bars.length && score.setup.clef !== 'grand') {
 			var two = voiceString(score, 2, opts.places);
 			out.voice2 = two.src; out.voice2Bars = v2bars; out.map2 = two.map;
 		}
 		return out;
 	}
 
+	/* A figure's lines, top first: '6/4' and '64' are two lines, '#6' one, '' none (5/3 unwritten). */
+	function figLines(f) {
+		f = String(f == null ? '' : f).trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n');
+		if (!f) { return []; }
+		if (f.indexOf('/') >= 0) { return f.split('/').map(function (x) { return x.trim(); }).filter(Boolean); }
+		if (/^\d{2,3}$/.test(f)) { return f.split(''); }
+		return [f];
+	}
+	/* Figures typed for one note: '6/4, 5/3' shares the note between them evenly; '6/4@2' puts a
+	   figure on a beat (crotchets from the note's start). + marks a leading note (French), 5̸ the
+	   diminished fifth. */
+	function parseFigs(text, len) {
+		var parts = String(text || '').split(',').map(function (x) { return x.trim().replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n'); }).filter(function (x, k, all) { return x || all.length > 1; });
+		if (!parts.length) { return []; }
+		var FIG = /^([#bn+]?\d{0,2}\u0338?[#bn+]?)(\/[#bn+]?\d{1,2}\u0338?[#bn+]?){0,2}(@[\d.]+)?$/;
+		if (parts.some(function (x) { return x && !FIG.test(x); })) { return null; }
+		return parts.map(function (x, k) {
+			var at = /@([\d.]+)$/.exec(x), t = at ? Math.round(parseFloat(at[1]) * Q) : Math.round(k * len / parts.length / 60) * 60;
+			return { t: Math.min(t, Math.max(0, len - 60)), f: x.replace(/@[\d.]+$/, '') };
+		});
+	}
+	function figsText(figs) { return (figs || []).map(function (g) { return g.f; }).join(', '); }
 	/* Read's notation string read into bars (for pasting in a figure from Read or the Guide). */
 	function fromNotation(src, score) {
 		var bars = M.parseNotes(src), out = [];
@@ -795,14 +863,15 @@
 		var out = [];
 		score.bars.forEach(function (bar, bi) {
 			var L = barLen(score, bi);
-			[1, 2].forEach(function (v) {
+			voicesOf(score).forEach(function (v) {
 				var list = itemsOf(bar, v); if (!list) { return; }
-				var t = 0, vw = v === 2 ? ' (second voice)' : '';
+				var t = 0, vw = v > 1 ? ' (' + VOICE_WORD[v] + ')' : '';
 				list.forEach(function (it, ii) {
 					t += ticksOf(it, L);
 					if (it.k === 'n') {
 						(it.p || []).forEach(function (p) {
 							if (!M.parse(p)) { out.push('Bar ' + (bi + 1) + vw + ': a pitch Read can\'t read (' + p + ')'); }
+							else if (score.setup.clef === 'grand' && !inRange(p, 'grand')) { out.push('Bar ' + (bi + 1) + vw + ': ' + M.pretty(p, true) + ' is beyond the piano\'s keys (A0 to C8)'); }
 							else if (score.setup.clef === 'bass' && !placesFor(score, p).length) { out.push('Bar ' + (bi + 1) + vw + ': ' + M.pretty(p, true) + ' is not on a ' + score.setup.strings + '-string bass with ' + (score.setup.frets || 24) + ' frets'); }
 						});
 						if (it.tie) {
@@ -860,7 +929,8 @@
 		opts = opts || {};
 		var order = opts.repeats === false ? score.bars.map(function (b, i) { return i; }) : playOrder(score);
 		var out = [], t0 = 0, barStarts = [], times = [];
-		[1, 2].forEach(function (v) {
+		var drop = score.setup.clef === 'grand' ? 0 : 12;
+		voicesOf(score).forEach(function (v) {
 			var open = {}; t0 = 0;
 			order.forEach(function (bi) {
 				var bar = score.bars[bi], L = barLen(score, bi), list = itemsOf(bar, v);
@@ -871,7 +941,7 @@
 					var tick = t0 + st[ii], len = ticksOf(it, L), i = indexOf(score, bi, ii, v);
 					times.push({ tick: tick, len: len, i: i });
 					if (it.k === 'n') {
-						var mids = it.p.map(function (p) { return M.midi(p) - 12; });
+						var mids = it.p.map(function (p) { return M.midi(p) - drop; });
 						Object.keys(open).forEach(function (m) { if (mids.indexOf(+m) < 0) { delete open[m]; } });
 						mids.forEach(function (m) {
 							if (open[m]) { open[m].len += len; }
@@ -890,6 +960,7 @@
 
 	/* ---------- words ---------- */
 
+	var VOICE_WORD = { 2: 'second voice', 3: 'voice 3', 4: 'voice 4' };
 	/* The number a bar is shown with: a pickup is bar 0 and the first full bar is bar 1. */
 	function barNumber(score, bi) { return bi + (score.bars[0] && score.bars[0].len ? 0 : 1); }
 	function describe(score, bi, ii, v) {
@@ -899,7 +970,7 @@
 		var where = (bi === 0 && score.bars[0].len ? 'Pickup' : 'Bar ' + barNumber(score, bi)) + ', beat ' + beat + (frac ? ' (' + (frac === 0.5 ? '&' : frac === 0.25 ? 'e' : frac === 0.75 ? 'a' : '+' + Math.round(frac * 100) / 100) + ')' : '');
 		var len = it.full ? 'bar' : (it.dots === 2 ? 'double dotted ' : it.dots ? 'dotted ' : '') + DUR_WORD[it.d] + (it.tup ? ' (' + it.tup.n + ' in ' + it.tup.s + ')' : '');
 		var what = it.k === 'r' ? len + ' rest' : it.k === 's' || it.k === 't' ? len + ' slash' : it.p.map(function (p) { return M.pretty(p, true); }).join(' + ') + ' ' + len;
-		return where + (v === 2 ? ', second voice' : '') + ': ' + what + (it.tie ? ', tied' : '');
+		return where + (v > 1 ? ', ' + VOICE_WORD[v] : '') + ': ' + what + (it.tie ? ', tied' : '');
 	}
 
 	var NM = {
@@ -912,7 +983,7 @@
 		pitchForLetter: pitchForLetter, clampRange: clampRange, inRange: inRange, rangeOf: rangeOf, chromatic: chromatic, octave: octave, diatonic: diatonic, setAccidental: setAccidental, fromMidi: fromMidi,
 		keyBy: keyBy, chordBy: chordBy, transposeScore: transposeScore,
 		tuning: tuning, stringLetter: stringLetter, stringNumber: stringNumber, placesFor: placesFor, fretsFor: fretsFor, joinPlaces: joinPlaces, fingering: fingering,
-		barNumber: barNumber, token: token, toNotation: toNotation, fromNotation: fromNotation, audit: audit, playOrder: playOrder, events: events, describe: describe
+		barNumber: barNumber, token: token, figLines: figLines, parseFigs: parseFigs, figsText: figsText, voicesOf: voicesOf, staffOf: staffOf, setItems: setItems, PIANO: PIANO, toNotation: toNotation, fromNotation: fromNotation, audit: audit, playOrder: playOrder, events: events, describe: describe
 	};
 	if (typeof module !== 'undefined' && module.exports) { module.exports = NM; } else { root.NM = NM; }
 })(typeof window !== 'undefined' ? window : this);

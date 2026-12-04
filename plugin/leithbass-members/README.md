@@ -4,9 +4,9 @@ The invite-only member portal for The Leith Bass Space, at **/members/**. Bassis
 
 Everything is stored in WordPress (users, a private Sessions post type and user meta), so it survives theme updates and theme changes. Worksheets and recordings stay in Nextcloud and are streamed through WordPress behind the login, so nothing needs a public share link.
 
-Version 1.15.0. Needs WordPress 6.0+, PHP 7.4+ with the sodium extension (standard since PHP 7.2), and the Leith Bass Space theme 3.6.1 or later for the matching look (3.15.0 for the LBS Ear Trainer's page and the free tool pages, 3.18.0 for Read's Launch tickbox, 3.19.0 for Read's public page, 3.20.0 for the copy and stills that match 1.13.0, 3.21.0 for the Read page's copy that matches 1.14.0, 3.22.0 for NOTATE's page and its setting).
+Version 1.15.1. Needs WordPress 6.0+, PHP 7.4+ with the sodium extension (standard since PHP 7.2), and the Leith Bass Space theme 3.6.1 or later for the matching look (3.15.0 for the LBS Ear Trainer's page and the free tool pages, 3.18.0 for Read's Launch tickbox, 3.19.0 for Read's public page, 3.20.0 for the copy and stills that match 1.13.0, 3.21.0 for the Read page's copy that matches 1.14.0, 3.22.0 for NOTATE's page and its setting).
 
-## NOTATE (1.15.0)
+## NOTATE (1.15.0; 1.15.1 carries NOTATE 0.6.1)
 
 NOTATE, Jack's notation editor for bass, is served at **/notate/** (`includes/notate.php`). It is built in its own repository, JackOsc/LBS_Notate, and copied into `assets/notate/` by `tools/copy-notate.py`; change it there, not here. The theme's NOTATE page hands over to `lbs_notate_app()`, which prints NOTATE's own page with its files pointed at the plugin's copy. `/notate/sw.js` and `/notate/manifest.webmanifest` are served from inside /notate/, so NOTATE works offline and can be added to a home screen as an app of its own. Who may open it comes from the theme (`lbs_notate_who`: me, members or everyone); an administrator always may. Scores stay in the browser and in files; nothing is stored on the site.
 

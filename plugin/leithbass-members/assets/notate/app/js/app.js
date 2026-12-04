@@ -8,7 +8,7 @@
 	var $ = function (id) { return document.getElementById(id); };
 	var SP = 24, HALF = 12, HEAD = GL.noteheadBlack.w * SP;
 	var ui = { tab: 'home', zoom: 1, layout: null, byI: {}, hover: null, playing: -1, entry: null, frame: 0, savedOk: true, midi: null, midiSounding: false };
-	var VERSION = '0.3.0';
+	var VERSION = '0.6.1';
 	var PX_PER_MM = 96 / 25.4;
 
 	/* ---------- fonts ---------- */
@@ -47,6 +47,11 @@
 	function txtIc(s) { return '<span class="tx">' + s + '</span>'; }
 	/* A crotchet, in Bravura, for text: Inter has no note sign of its own. */
 	var CROTCHET = '<svg class="nt-inl" viewBox="-0.2 -0.1 1.6 4" aria-label="crotchet">' + g('noteheadBlack', 0, 3.6) + '<rect x="1.06" y="0.25" width="0.13" height="3.25"/></svg>';
+	var CLEF_NAME = { bass: 'bass clef', treble: 'treble clef', grand: 'grand staff' };
+	function isGrand() { return NE.score && NE.score.setup.clef === 'grand'; }
+	/* The voice being written, in a word or two, where it isn't the first. */
+	function voiceTag(sep) { return NE.partNames() ? sep + NE.PART[NE.voice] : NE.voice > 1 || isGrand() ? sep + 'voice ' + NE.voice : ''; }
+	var VOICE_COLOUR = { 1: '#D86B25', 2: '#3B6EA8', 3: '#7A4FA0', 4: '#B0306A' };
 
 	/* ---------- commands ---------- */
 	function guard(fn) { return function () { NP.stop(); fn.apply(null, arguments); focusDesk(); }; }
@@ -69,7 +74,7 @@
 		sym: function () { openEntry('sym'); }, dyn: function () { openEntry('dyn'); }, text: function () { openEntry('text'); },
 		sysBreak: function () { NE.breakAfter('system'); focusDesk(); }, pageBreak: function () { NE.breakAfter('page'); focusDesk(); },
 		play: function () { togglePlay(); },
-		toggleTab: function () { NE.setView({ tab: !NE.score.view.tab }, 'TAB'); focusDesk(); },
+		toggleTab: function () { if (NE.score.setup.clef !== 'bass') { NE.say('TAB comes with bass clef: there is none with the ' + (NE.score.setup.clef === 'grand' ? 'grand staff' : 'treble clef')); focusDesk(); return; } NE.setView({ tab: !NE.score.view.tab }, 'TAB'); focusDesk(); },
 		toggleNames: function () { NE.setView({ names: !NE.score.view.names }, 'Note names'); focusDesk(); },
 		toggleCounts: function () { NE.setView({ counts: !NE.score.view.counts }, 'Counts'); focusDesk(); },
 		toggleBarNumbers: function () { NE.setView({ barNumbers: !NE.score.view.barNumbers }, 'Bar numbers'); focusDesk(); },
@@ -77,8 +82,8 @@
 		up: function () { NE.transpose(1); }, down: function () { NE.transpose(-1); },
 		octUp: function () { NE.transpose(1, 'octave'); }, octDown: function () { NE.transpose(-1, 'octave'); },
 		strUp: function () { NE.string(1); }, strDown: function () { NE.string(-1); }, strAuto: function () { NE.string(0); },
-		reinput: guard(NE.startReinput), voice1: function () { NE.setVoice(1); focusDesk(); }, voice2: function () { NE.setVoice(2); focusDesk(); },
-		finger: function () { openEntry('finger'); }, above: function () { openEntry('above'); },
+		reinput: guard(NE.startReinput), voice1: function () { NE.setVoice(1); focusDesk(); }, voice2: function () { NE.setVoice(2); focusDesk(); }, voice3: function () { NE.setVoice(3); focusDesk(); }, voice4: function () { NE.setVoice(4); focusDesk(); },
+		finger: function () { openEntry('finger'); }, above: function () { openEntry('above'); }, fig: function () { openEntry('fig'); }, pxCheck: function () { pxCheck(); }, pxModel: function () { pxModel(); },
 		toggleStringNums: function () { NE.setView({ stringNums: !NE.score.view.stringNums }, 'String numbers'); focusDesk(); },
 		midi: function () { toggleMidi(); }
 	};
@@ -92,7 +97,11 @@
 				btn({ label: 'Open', icon: txtIc('↥'), act: doOpen, key: 'Ctrl+O' }),
 				btn({ label: 'Save', icon: txtIc('↧'), act: function () { doSave(false); }, key: 'Ctrl+S' }),
 				btn({ label: 'Save as', icon: txtIc('⇣'), act: function () { doSave(true); }, key: 'Ctrl+Shift+S' }),
-				btn({ label: 'Recent', icon: txtIc('☰'), act: dlgRecent }) ] }].concat(NIO.canShareFiles() ? [
+				btn({ label: 'Recent', icon: txtIc('☰'), act: dlgRecent }) ] }].concat(root.NCL && NCL.on() ? [
+			{ cap: 'Nextcloud', items: [
+				btn({ label: 'Open', icon: txtIc('☁'), act: cloudOpen, title: 'A score from your NOTATE folder in Nextcloud' }),
+				btn({ label: 'Save', icon: txtIc('☁'), act: function () { cloudSave(false); }, title: 'To your NOTATE folder in Nextcloud, for your other devices. Once it is there, Ctrl+S saves it there' }),
+				btn({ label: 'Save as', icon: txtIc('☁'), act: function () { cloudSave(true); }, title: 'To your NOTATE folder, under another name' }) ] }] : []).concat(NIO.canShareFiles() ? [
 			{ cap: 'Share', items: [
 				btn({ label: 'Score', icon: txtIc('⇪'), act: function () { dlgShare('score'); }, title: 'The .lbsn file: Save to Files (Nextcloud too), AirDrop, Mail' }),
 				btn({ label: 'Pages', icon: txtIc('⇪'), act: function () { dlgShare('png'); }, title: 'Each page as a picture' }),
@@ -125,15 +134,17 @@
 				btn({ label: 'Pickup', icon: txtIc('♪|'), act: dlgPickup, title: 'Make the first bar a pickup (an upbeat)' }),
 				btn({ label: 'Transpose', icon: txtIc('↕'), act: dlgTranspose, title: 'Move the score or the chosen bars by an interval' }) ] },
 			{ cap: 'Show', items: [
-				btn({ label: 'TAB', icon: txtIc('TAB'), act: C.toggleTab, key: 'Shift+T', pressed: function () { return NE.score.view.tab; } }),
+				btn({ label: 'TAB', icon: txtIc('TAB'), act: C.toggleTab, key: 'Shift+T', pressed: function () { return NE.score.view.tab && NE.score.setup.clef === 'bass'; } }),
 				btn({ label: 'Note names', icon: txtIc('C♯'), act: C.toggleNames, key: 'Shift+N', pressed: function () { return NE.score.view.names; } }) ] }
 		]; } },
 		{ id: 'notes', name: 'Note input', groups: function () { return [
 			{ cap: 'Input', items: [btn({ label: 'Note input', icon: txtIc('N'), act: C.input, key: 'N', pressed: function () { return NE.input; } }),
 				btn({ label: 'Re-input pitches', icon: txtIc('I'), act: C.reinput, key: 'I or Ctrl+Shift+I', pressed: function () { return NE.reinput; }, title: 'New pitches for the notes from the selection on; the rhythm and marks stay' }),
 				btn({ label: 'MIDI keyboard', icon: txtIc('MIDI'), act: C.midi, pressed: function () { return !!ui.midi; }, title: 'Play the pitches on a MIDI keyboard; type the lengths' })] },
-			{ cap: 'Voice', items: [btn({ label: 'Voice 1', icon: txtIc('1'), act: C.voice1, key: 'Alt+Shift+1', pressed: function () { return NE.voice === 1; }, title: 'Stems up when there are two voices' }),
-				btn({ label: 'Voice 2', icon: txtIc('2'), act: C.voice2, key: 'Alt+Shift+2', pressed: function () { return NE.voice === 2; }, title: 'A second line on the same staff, stems down' })] },
+			{ cap: 'Voice', items: [btn({ label: NE.partNames() ? 'Soprano' : 'Voice 1', icon: txtIc('1'), act: C.voice1, key: 'Alt+Shift+1', pressed: function () { return NE.voice === 1; }, title: 'Stems up when there are two voices (on a grand staff: the treble staff)' }),
+				btn({ label: NE.partNames() ? 'Alto' : 'Voice 2', icon: txtIc('2'), act: C.voice2, key: 'Alt+Shift+2', pressed: function () { return NE.voice === 2; }, title: 'A second line on the same staff, stems down' })].concat(isGrand() ? [
+				btn({ label: NE.partNames() ? 'Tenor' : 'Voice 3', icon: txtIc('3'), act: C.voice3, key: 'Ctrl+Alt+3', pressed: function () { return NE.voice === 3; }, title: 'The grand staff\'s bass staff' }),
+				btn({ label: NE.partNames() ? 'Bass' : 'Voice 4', icon: txtIc('4'), act: C.voice4, key: 'Ctrl+Alt+4', pressed: function () { return NE.voice === 4; }, title: 'A second line on the bass staff, stems down' })] : []) },
 			{ cap: 'Length', items: ['32', '16', '8', 'q', 'h', 'w'].map(function (d, k) {
 				return btn({ label: NM.DUR_WORD[d].replace('demisemiquaver', 'demisemi.'), icon: IC[d], act: function () { C.dur(d); }, key: String(k + 1), pressed: function () { return keypadDur() === d; } });
 			}).concat([btn({ label: 'Dot', icon: IC.dot, act: C.dot, key: '.', pressed: function () { return keypadDots() > 0; } })]) },
@@ -169,7 +180,8 @@
 				btn({ label: 'Under the note', icon: txtIc('1&'), act: C.text, key: 'Ctrl+L', title: 'Counting, a syllable, a finger: text under the note' }),
 				btn({ label: 'Dynamic', icon: txtIc('<i>p</i>'), act: C.dyn, key: 'Ctrl+E' }),
 				btn({ label: 'Words above', icon: txtIc('<i>rit.</i>'), act: C.above, key: 'Ctrl+Shift+E', title: 'rit., a tempo, sim., a position: words over the staff' }),
-				btn({ label: 'Fingering', icon: txtIc('1 2'), act: C.finger, key: 'Ctrl+Shift+F', title: 'A left hand finger over the note (Space for the next)' }) ] },
+				btn({ label: 'Fingering', icon: txtIc('1 2'), act: C.finger, key: 'Ctrl+Shift+F', title: 'A left hand finger over the note (Space for the next)' }),
+				btn({ label: 'Figures', icon: txtIc('<sup>6</sup><sub>4</sub>'), act: C.fig, key: 'Ctrl+Alt+F', title: 'Figured bass under the note: 6, 6/4, 7, ♯ (Space for the next; a comma shares a held note)' }) ] },
 			{ cap: 'Score', items: [btn({ label: 'Title and composer', icon: txtIc('Aa'), act: dlgInfo }), btn({ label: 'Tempo', icon: CROTCHET + txtIc('='), act: dlgInfo })] },
 			{ cap: 'Counting', items: [btn({ label: 'Counts', icon: txtIc('1e&a'), act: C.toggleCounts, pressed: function () { return NE.score.view.counts; }, title: 'The count each note starts on, under the music' })] }
 		]; } },
@@ -187,7 +199,7 @@
 		]; } },
 		{ id: 'view', name: 'View', groups: function () { return [
 			{ cap: 'Music', items: [
-				btn({ label: 'TAB', icon: txtIc('TAB'), act: C.toggleTab, key: 'Shift+T', pressed: function () { return NE.score.view.tab; }, title: 'Hide the TAB to put reading first' }),
+				btn({ label: 'TAB', icon: txtIc('TAB'), act: C.toggleTab, key: 'Shift+T', pressed: function () { return NE.score.view.tab && NE.score.setup.clef === 'bass'; }, title: 'Hide the TAB to put reading first' }),
 				btn({ label: 'Note names', icon: txtIc('C♯'), act: C.toggleNames, key: 'Shift+N', pressed: function () { return NE.score.view.names; } }),
 				btn({ label: 'Counts', icon: txtIc('1e&a'), act: C.toggleCounts, pressed: function () { return NE.score.view.counts; } }),
 			btn({ label: 'String numbers', icon: txtIc('③'), act: C.toggleStringNums, pressed: function () { return NE.score.view.stringNums !== false; }, title: 'With the TAB hidden, a circled string number over each note given a string by hand' }) ] },
@@ -198,18 +210,42 @@
 				btn({ label: document.documentElement.classList.contains('theme-light') ? 'Dark room' : 'Light room', icon: IC.theme, act: toggleTheme }),
 				btn({ label: 'Touch layout', icon: txtIc('☝'), act: function () { setTouch(!isTouch()); }, pressed: isTouch, title: 'The iPad layout: a note keypad along the bottom, the inspector as a drawer' }) ] }
 		]; } },
+		{ id: 'partimento', name: 'Partimento', groups: function () { return [
+			{ cap: 'Exercise', items: [
+				btn({ label: 'Collection', icon: txtIc('☰'), act: dlgCollection, title: 'Given basses and melodies to realise: NOTATE\'s and your own' }),
+				btn({ label: 'Save as exercise', icon: txtIc('+'), act: dlgSaveExercise, title: 'This score\'s bass (or melody) into your collection, to figure and realise' }),
+				btn({ label: 'How to', icon: txtIc('?'), act: dlgPxGuide, title: 'The partimento workflow, step by step' }) ] },
+			{ cap: 'Parameters', items: ['root', 'first', 'second', 'all'].map(function (k) {
+				return btn({ label: { root: 'Root only', first: '6/3 only', second: '6/4 only', all: 'All' }[k], icon: txtIc({ root: '<sup>5</sup><sub>3</sub>', first: '<sup>6</sup><sub>3</sub>', second: '<sup>6</sup><sub>4</sub>', all: '∗' }[k]), act: function () { setParams(k); }, pressed: function () { return pxParams() === k; }, title: NPT.PARAMS[k].name });
+			}) },
+			{ cap: 'Study', items: [
+				btn({ label: 'Key and chords', icon: txtIc('I–vii'), act: function () { ui.pxChords = !ui.pxChords; showInspector(); refreshInspector(); refreshRibbon(); }, pressed: function () { return !!ui.pxChords; }, title: 'The key, and its chords spelled on each degree (in the inspector)' }),
+				btn({ label: 'Options', icon: txtIc('I<sup>6</sup>'), act: function () { NE.setView({ options: !NE.score.view.options }, 'Options'); }, pressed: function () { return !!NE.score.view.options; }, title: 'Under each given note, the chords it could belong to' }),
+				btn({ label: 'Figures', icon: txtIc('<sup>6</sup><sub>4</sub>'), act: C.fig, key: 'Ctrl+Alt+F', title: 'Figured bass under the note: 6, 6/4, 7, ♯ (Space for the next; a comma shares a held note)' }) ] },
+			{ cap: 'Parts', items: [['Soprano', 1], ['Alto', 2], ['Tenor', 3], ['Bass', 4]].map(function (pv) {
+				return btn({ label: pv[0], icon: txtIc(pv[0].charAt(0)), act: function () { if (!isGrand()) { NE.say('The four parts are on the grand staff: Instrument, key, time, Clef'); return; } NE.setVoice(pv[1]); refreshRibbon(); }, key: 'Ctrl+Alt+' + pv[1], pressed: function () { return isGrand() && NE.voice === pv[1]; }, title: 'Voice ' + pv[1] + (pv[1] === 4 ? ': where a given bass is' : '') + '. Choose it, click the note where the part starts, and press N' });
+			}) },
+			{ cap: 'Realise', items: [
+				btn({ label: 'Check', icon: txtIc('✓'), act: pxCheck, key: 'Ctrl+Alt+K', pressed: function () { return !!ui.pxReview; }, title: 'Check the realisation against the rules of voice leading' }),
+				btn({ label: 'Model answer', icon: txtIc('M'), act: pxModel, title: 'A realisation written into the voices (Undo takes it back)' }),
+				btn({ label: 'Play', icon: txtIc('▶'), act: C.play, key: 'Space' }),
+				btn({ label: 'Submit', icon: txtIc('↗'), act: dlgSubmit, title: 'A review sheet to send for review: the marks, the score, a PDF' }) ] }
+		]; } },
 		{ id: 'play', name: 'Play', groups: function () { return [
 			{ cap: 'Transport', items: [btn({ label: NP.playing ? 'Stop' : 'Play', icon: txtIc(NP.playing ? '■' : '▶'), act: C.play, key: 'Space', title: 'From the selection, or the start' })] },
 			{ cap: 'Click', items: [
 				btn({ label: 'Click', icon: CROTCHET, act: function () { NP.click = !NP.click; refreshRibbon(); }, pressed: function () { return NP.click; } }),
 				btn({ label: 'Count in', icon: txtIc('1234'), act: function () { NP.countIn = !NP.countIn; refreshRibbon(); }, pressed: function () { return NP.countIn; } }) ] },
+		{ cap: 'Sound', items: [
+			btn({ label: 'Bass', icon: txtIc('𝄢'), act: function () { NP.sound = NP.soundOf(NE.score) === 'bass' && NP.sound ? null : 'bass'; refreshRibbon(); NE.say('Playing ' + (NP.sound || 'as the clef suggests') + (NP.sound ? '' : ': ' + NP.soundOf(NE.score))); }, pressed: function () { return NP.soundOf(NE.score) === 'bass'; }, title: 'A bass, an octave below the written note (the sound for bass clef)' }),
+			btn({ label: 'Piano', icon: txtIc('𝄞'), act: function () { NP.sound = NP.soundOf(NE.score) === 'piano' && NP.sound ? null : 'piano'; refreshRibbon(); NE.say('Playing ' + (NP.sound || 'as the clef suggests') + (NP.sound ? '' : ': ' + NP.soundOf(NE.score))); }, pressed: function () { return NP.soundOf(NE.score) === 'piano'; }, title: 'A piano, as written (the sound for the grand staff)' }) ] },
 		{ cap: 'Feel', items: [
 			btn({ label: 'Swing', icon: txtIc('♪♪'), act: function () { NP.swing = !NP.swing; refreshRibbon(); }, pressed: function () { return NP.swing; }, title: 'Pairs of quavers long and short' }),
 			btn({ label: 'Repeats', icon: txtIc(':|'), act: function () { NP.repeats = !NP.repeats; refreshRibbon(); }, pressed: function () { return NP.repeats; }, title: 'Take the repeats, endings, D.C. and D.S.' }) ] },
 			{ cap: 'Tempo', html: '<div class="nt-stack"><label class="nt-field">Play at <input type="number" min="20" max="320" step="1" id="playTempo" value="' + (NP.tempo || NE.score.meta.tempo || 80) + '" style="width:70px"> bpm</label><span class="nt-field" style="color:var(--muted)">The score\'s own tempo is in Score info</span></div>' }
 		]; } },
 		{ id: 'help', name: 'Help', groups: function () { return [
-			{ cap: 'Help', items: [btn({ label: 'Shortcuts', icon: txtIc('?'), act: dlgKeys, key: '?' }), btn({ label: 'About', icon: txtIc('i'), act: dlgAbout })] },
+			{ cap: 'Help', items: [btn({ label: 'Shortcuts', icon: txtIc('?'), act: dlgKeys, key: '?' }), btn({ label: 'Saving', icon: txtIc('↧'), act: dlgSaveGuide, title: 'Where your work is kept, and how Save, Recent and New work' }), btn({ label: 'Partimento', icon: txtIc('<sup>6</sup><sub>4</sub>'), act: dlgPxGuide, title: 'How to make a given bass, keep it in the collection, realise it and check it' }), btn({ label: 'About', icon: txtIc('i'), act: dlgAbout })] },
 			{ cap: 'Examples', items: (root.NotateExamples || []).map(function (ex) { return btn({ label: ex.label, icon: txtIc('♪'), act: function () { confirmDiscard(function () { NE.load(NM.clone(ex.score)); fitWidth(); }); } }); }) }
 		]; } }
 	];
@@ -267,7 +303,7 @@
 				return '<button class="k" type="button" data-k="' + n + '" title="' + esc(k.t) + ' (' + k.sc.replace('⌥', 'Alt+').replace('⇧', 'Shift+') + ')"' + (k.on ? ' aria-pressed="' + !!k.on() + '"' : '') + '>' + k.ic + '<span class="sc">' + k.sc + '</span></button>';
 			}).join('');
 		});
-		$('keypad').innerHTML = '<div class="bar"><span>Keypad · ' + (NE.input ? '<b>note input' + (NE.voice === 2 ? ', voice 2' : '') + '</b>' : NE.reinput ? '<b>re-input</b>' : 'edit') + '</span><button type="button" data-close title="Hide (View, Keypad)">×</button></div><div class="grid">' + rows.join('<div class="sep"></div>') + '</div>';
+		$('keypad').innerHTML = '<div class="bar"><span>Keypad · ' + (NE.input ? '<b>note input' + voiceTag(', ') + '</b>' : NE.reinput ? '<b>re-input</b>' : 'edit') + '</span><button type="button" data-close title="Hide (View, Keypad)">×</button></div><div class="grid">' + rows.join('<div class="sep"></div>') + '</div>';
 	}
 
 	/* ---------- the dock: the touch layout's keypad, with the note names on it ---------- */
@@ -292,7 +328,7 @@
 			dk(txtIc('←'), '', function () { NE.move(-1, !!ui.range); }), dk(txtIc('→'), '', function () { NE.move(1, !!ui.range); }), dk(txtIc('⇤⇥'), 'Range', function () { ui.range = !ui.range; refreshDock(); }, function () { return !!ui.range; }),
 			dk(IC.accent, '', function () { C.art('accent'); }, artOn('accent'), 'gap'), dk(IC.staccato, '', function () { C.art('staccato'); }, artOn('staccato')), dk(IC.tenuto, '', function () { C.art('tenuto'); }, artOn('tenuto')), dk(IC.fermata, '', function () { C.art('fermata'); }, artOn('fermata')),
 			dk(IC.slur, '', C.slur, null, 'gap'), dk(IC.slide, '', C.slide, flagOn('slide')), dk(IC.ghost, '', C.ghost, flagOn('ghost')), dk(IC.triplet, '', function () { C.tuplet(3); }),
-			dk(txtIc('V2'), 'Voice', function () { NE.setVoice(NE.voice === 2 ? 1 : 2); }, function () { return NE.voice === 2; }, 'gap'), dk(txtIc('I'), 'Re-input', C.reinput, function () { return NE.reinput; }),
+			dk(txtIc('V' + NE.voice), 'Voice', function () { var vs = NM.voicesOf(NE.score); NE.setVoice(vs[(vs.indexOf(NE.voice) + 1) % vs.length]); refreshDock(); }, function () { return NE.voice > 1; }, 'gap'), dk(txtIc('I'), 'Re-input', C.reinput, function () { return NE.reinput; }),
 			dk(txtIc('C<sup>7</sup>'), 'Chord', C.sym, null, 'gap'), dk(txtIc('1&'), 'Text', C.text), dk(txtIc('1 2'), 'Finger', C.finger)
 		];
 		function row(list, hidden) {
@@ -343,7 +379,14 @@
 			var n = NM.indexOf(S, r.bi, r.ii, r.v);
 			css.push('.nt-music [data-i="' + n + '"]', '.nt-music [data-fret="' + n + '"]', '.nt-music [data-name="' + n + '"]');
 		});
-		var rule = css.length ? css.join(',') + '{fill:' + col + '}' : '';
+		var rule = '';
+		if (ui.pxReview) {
+			// the checker's marks: faults in red, weaknesses in dark orange, better choices in blue
+			var byLevel = { fault: [], weak: [], tip: [] };
+			ui.pxReview.marks.forEach(function (m) { m.refs.forEach(function (r) { var n = NM.indexOf(S, r.bi, r.ii, r.v); byLevel[m.level].push('.nt-music [data-i="' + n + '"]'); }); });
+			[['tip', '#3B6EA8'], ['weak', '#A84912'], ['fault', '#C0392B']].forEach(function (lc) { if (byLevel[lc[0]].length) { rule += byLevel[lc[0]].join(',') + '{fill:' + lc[1] + '}'; } });
+		}
+		rule += css.length ? css.join(',') + '{fill:' + col + '}' : '';
 		if (ui.playing >= 0) { rule += '.nt-music [data-i="' + ui.playing + '"],.nt-music [data-fret="' + ui.playing + '"]{fill:#E87102}'; }
 		$('nt-sel-style').textContent = '@media screen{' + rule + '}';
 		$('pages').querySelectorAll('.nt-overlay').forEach(function (o) { o.innerHTML = ''; });
@@ -374,12 +417,12 @@
 			if (best) { var nb = ui.byI[NM.indexOf(S, bi, best.ii, 1)]; if (nb) { x = nb.x - HEAD / 2 - 0.55 * SP + (tick - best.t) / Math.max(1, NM.ticksOf(S.bars[bi].items[best.ii], L)) * 2 * SP; } }
 		}
 		if (x == null) { var bx = sy.barX.filter(function (q) { return q.k === bi; })[0]; x = bx ? bx.x1 - 0.5 * SP : sy.x1; }
-		return { si: si, x: x, top: sy.staves[0].top };
+		return { si: si, x: x, top: sy.staves[0].top, h: sy.staves[sy.staves.length - 1].top - sy.staves[0].top + 7 * SP };
 	}
 	function drawCaret() {
 		var c = caretXY(); if (!c) { return; }
 		var el = sysEl(c.si); if (!el) { return; }
-		el.querySelector('.nt-overlay').insertAdjacentHTML('beforeend', '<rect class="nt-caret" x="' + (c.x - 2) + '" y="' + (c.top - SP * 1.5) + '" width="4" height="' + (7 * SP) + '" fill="' + (NE.reinput ? '#2F6A43' : NE.voice === 2 ? '#3B6EA8' : '#D86B25') + '" rx="2"><animate attributeName="opacity" values="1;0.25;1" dur="1.1s" repeatCount="indefinite"/></rect>');
+		el.querySelector('.nt-overlay').insertAdjacentHTML('beforeend', '<rect class="nt-caret" x="' + (c.x - 2) + '" y="' + (c.top - SP * 1.5) + '" width="4" height="' + c.h + '" fill="' + (NE.reinput ? '#2F6A43' : VOICE_COLOUR[NE.voice] || '#D86B25') + '" rx="2"><animate attributeName="opacity" values="1;0.25;1" dur="1.1s" repeatCount="indefinite"/></rect>');
 	}
 	function drawShadow(h) {
 		var el = sysEl(h.si); if (!el) { return; }
@@ -399,9 +442,9 @@
 		var focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
 		var S = NE.score, h = '';
 		var t = NE.targets(), it = t.length === 1 ? NE.item(t[0]) : null;
-		h += '<h2>' + (NE.input ? 'Note input' + (NE.voice === 2 ? ', voice 2' : '') : NE.reinput ? 'Re-input' : 'Selection') + '</h2>';
+		h += '<h2>' + (NE.input ? 'Note input' + voiceTag(', ') : NE.reinput ? 'Re-input' : 'Selection') + '</h2>';
 		if (NE.input) {
-			h += '<p class="what">' + esc(caretWords()) + '</p><p class="hint">Choose a length (1 to 6), then type the note\'s letter' + (ui.midi ? ' or play it' : '') + '. Esc ends note input.' + (NE.voice === 2 ? ' Alt+Shift+1 goes back to the first voice.' : '') + '</p>';
+			h += '<p class="what">' + esc(caretWords()) + '</p><p class="hint">Choose a length (1 to 6), then type the note\'s letter' + (ui.midi ? ' or play it' : '') + '. Esc ends note input.' + (isGrand() ? ' Shift+click adds a note to a chord; clicking the other staff writes there (voices 1 and 2 treble, 3 and 4 bass).' : NE.voice === 2 ? ' Alt+Shift+1 goes back to the first voice.' : ' Shift+click on the staff adds a note to the chord.') + '</p>';
 		}
 		if (NE.reinput) { h += '<p class="what">' + esc(caretWords()) + '</p><p class="hint">Type' + (ui.midi ? ' or play' : '') + ' the new pitches; each takes the next note\'s place and keeps its rhythm, ties and marks. Rests are passed over. Esc to stop.</p>'; }
 		if (!t.length && !NE.input && !NE.reinput) { h += '<p class="what">Nothing chosen.</p><p class="hint">Click a note, or a bar\'s empty space to choose the bar. Press N to start writing notes.</p>'; }
@@ -410,7 +453,7 @@
 			var r = t[0];
 			h += '<p class="what">' + esc(pretty(NM.describe(S, r.bi, r.ii, r.v))) + '</p>';
 			if (it.k === 'n') {
-				h += '<div class="btns"><button data-c="down" title="Down a semitone (↓)">↓</button><button data-c="up" title="Up a semitone (↑)">↑</button><button data-c="acc-1" title="Flat (9)">♭</button><button data-c="acc0" title="Natural (7)">♮</button><button data-c="acc1" title="Sharp (8)">♯</button><button data-c="respell" title="Respell (Shift+Enter)">♯/♭</button><button data-c="octDown" title="Octave down (Ctrl+↓)">8↓</button><button data-c="octUp" title="Octave up (Ctrl+↑)">8↑</button></div>';
+				h += '<div class="btns pitch"><button data-c="down" title="Down a semitone (↓)">↓</button><button data-c="up" title="Up a semitone (↑)">↑</button><button data-c="acc-1" title="Flat (9)">♭</button><button data-c="acc0" title="Natural (7)">♮</button><button data-c="acc1" title="Sharp (8)">♯</button><button data-c="respell" title="Respell (Shift+Enter)">♯/♭</button><button data-c="octDown" title="Octave down (Ctrl+↓)">8↓</button><button data-c="octUp" title="Octave up (Ctrl+↑)">8↑</button></div>';
 				if (S.setup.clef === 'bass') {
 					var places = NM.placesFor(S, it.p[0]), fr = NM.fretsFor(S, r.v)[r.bi + ':' + r.ii];
 					h += '<label>String <select data-f="pos"><option value="">Auto' + (fr ? ' (' + NM.stringLetter(S, fr.s) + ' ' + (fr.f || 'open') + ')' : '') + '</option>' + places.map(function (p) { return '<option value="' + p.letter + '"' + (it.pos && it.pos.s === p.letter ? ' selected' : '') + '>' + p.letter + ' string, ' + (p.f ? 'fret ' + p.f : 'open') + '</option>'; }).join('') + '</select></label>';
@@ -441,8 +484,11 @@
 			h += '<label>Line starts <select data-b="brk"' + (b0 === 0 ? ' disabled' : '') + '>' + [['', 'Where it falls'], ['system', 'On a new line'], ['page', 'On a new page']].map(function (o) { return '<option value="' + o[0] + '"' + ((bar.brk || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>';
 			h += '<p class="hint">Roadmap</p><div class="btns">' + [['segno', 'Segno'], ['coda', 'Coda'], ['fine', 'Fine'], ['dc', 'D.C.'], ['ds', 'D.S.'], ['dcalfine', 'D.C. al Fine'], ['dsalfine', 'D.S. al Fine'], ['dsalcoda', 'D.S. al Coda'], ['dcalcoda', 'D.C. al Coda'], ['tocoda', 'To Coda']].map(function (m) { return '<button data-mark="' + m[0] + '" aria-pressed="' + (bar.marks.indexOf(m[0]) >= 0) + '">' + m[1] + '</button>'; }).join('') + '</div>';
 		}
-		h += '<hr><h2>Score</h2><p class="what">' + esc(pretty(S.meta.title)) + '</p><p class="hint">' + S.setup.strings + '-string bass, ' + S.setup.frets + ' frets · ' + (S.setup.clef === 'bass' ? 'bass clef' : 'treble clef') + ' · ' + RDM.keyName(S.setup.key, S.setup.mode) + ' · ' + S.setup.time + ' · ' + S.bars.length + ' bars' + (S.meta.tempo ? ' · ' + CROTCHET + ' = ' + S.meta.tempo : '') + '</p>' +
-			'<div class="btns"><button data-c="info">Score info</button><button data-c="setup">Instrument, key, time</button><button data-c="toggleTab" aria-pressed="' + !!S.view.tab + '">TAB</button></div>';
+		h += '<hr><h2>Score</h2><p class="what">' + esc(pretty(S.meta.title)) + '</p><p class="hint">' + (isGrand() ? 'Piano' : S.setup.strings + '-string bass, ' + S.setup.frets + ' frets') + ' · ' + CLEF_NAME[S.setup.clef] + ' · ' + RDM.keyName(S.setup.key, S.setup.mode) + ' · ' + S.setup.time + ' · ' + S.bars.length + ' bars' + (S.meta.tempo ? ' · ' + CROTCHET + ' = ' + S.meta.tempo : '') + '</p>' +
+			'<div class="btns"><button data-c="info">Score info</button><button data-c="setup">Instrument, key, time</button><button data-c="toggleTab" aria-pressed="' + !!(S.view.tab && S.setup.clef === 'bass') + '">TAB</button></div>';
+		// the partimento's panel first, on its tab or while checking
+		if (ui.tab === 'partimento' || ui.pxReview || ui.pxChords) { h = pxPanel(S).replace(/^<hr>/, '') + '<hr>' + h; }
+		else if (S.partimento) { h += pxPanel(S); }
 		el.innerHTML = h;
 		if (focused) { var f = el.querySelector('[data-f="' + focused + '"]'); if (f) { f.focus(); } }
 	}
@@ -467,13 +513,13 @@
 		else if (t.length === 1) { sel = pretty(NM.describe(S, t[0].bi, t[0].ii, t[0].v)); }
 		else if (t.length) { sel = t.length + ' items'; }
 		var pages = ui.layout ? ui.layout.pages.length : 1;
-		$('status').innerHTML = '<span class="mode' + (NE.input || NE.reinput ? ' on' : '') + '">' + (NE.input ? 'Note input' + (NE.voice === 2 ? ' · voice 2' : '') : NE.reinput ? 'Re-input' : 'Edit') + '</span><span>' + pages + (pages > 1 ? ' pages' : ' page') + ' · ' + S.bars.length + ' bars</span><span>' + esc(sel) + '</span><span class="msg">' + esc(NE.message || '') + '</span>' +
+		$('status').innerHTML = '<span class="mode' + (NE.input || NE.reinput ? ' on' : '') + '">' + (NE.input ? 'Note input' + voiceTag(' · ') : NE.reinput ? 'Re-input' : 'Edit') + '</span><span>' + pages + (pages > 1 ? ' pages' : ' page') + ' · ' + S.bars.length + ' bars</span><span>' + esc(sel) + '</span><span class="msg">' + esc(NE.message || '') + '</span>' +
 			(ui.update ? '<button type="button" class="nt-update" data-update>A new version is ready: reload</button>' : '') +
 			'<span class="zoom"><button type="button" data-z="-1" title="Smaller">−</button><span>' + Math.round(ui.zoom * 100) + '%</span><button type="button" data-z="1" title="Bigger">+</button></span>';
 		$('docTitle').textContent = pretty(S.meta.title || 'Untitled');
-		$('docState').textContent = (NE.file.name ? NE.file.name : 'not saved to a file') + (NE.dirty ? ' · changed' : '');
+		$('docState').textContent = (NE.file.name ? (NE.file.cloud ? 'Nextcloud: ' : '') + NE.file.name : 'not saved to a file') + (NE.dirty ? ' · changed' : '');
 		$('modePill').classList.toggle('on', NE.input || NE.reinput);
-		$('modePill').lastElementChild.textContent = NE.reinput ? 'Re-input' : NE.input && NE.voice === 2 ? 'Voice 2' : 'Note input';
+		$('modePill').lastElementChild.textContent = NE.reinput ? 'Re-input' : NE.input && NE.partNames() ? NE.PART[NE.voice].charAt(0).toUpperCase() + NE.PART[NE.voice].slice(1) : NE.input && (NE.voice > 1 || isGrand()) ? 'Voice ' + NE.voice : 'Note input';
 		$('desk').classList.toggle('input', NE.input || NE.reinput);
 		document.title = (NE.dirty ? '• ' : '') + (S.meta.title || 'Untitled') + ' · NOTATE';
 	}
@@ -486,8 +532,8 @@
 		ui.savedOk = ok;
 	}
 	NE.on(function (what) {
-		if (what === 'load') { redraw(); $('desk').scrollTop = 0; $('desk').scrollLeft = 0; clearTimeout(saveTimer); saveTimer = setTimeout(keepCopy, 250); }
-		else if (what === 'score') { queueRedraw(function () { refreshInspector(); }); clearTimeout(saveTimer); saveTimer = setTimeout(keepCopy, 250); }
+		if (what === 'load') { ui.pxReview = null; redraw(); $('desk').scrollTop = 0; $('desk').scrollLeft = 0; clearTimeout(saveTimer); saveTimer = setTimeout(keepCopy, 250); }
+		else if (what === 'score') { if (ui.pxReview) { ui.pxReview = pxRun(); } queueRedraw(function () { refreshInspector(); }); clearTimeout(saveTimer); saveTimer = setTimeout(keepCopy, 250); }
 		else if (!ui.frame) { refreshOverlay(); }
 		if (what === 'message') { clearTimeout(msgTimer); msgTimer = setTimeout(function () { NE.message = ''; refreshStatus(); }, 6000); }
 		if (what !== 'message') { if (what !== 'score') { refreshInspector(); } refreshKeypad(); refreshDock(); refreshRibbon(); }
@@ -508,13 +554,22 @@
 	function hitTest(ev) {
 		var el = ev.target.closest && ev.target.closest('.nt-sys'); if (!el) { return null; }
 		var si = +el.dataset.sys, sy = sysInfo(si); if (!sy) { return null; }
-		var p = pointIn(el, ev), top = sy.staves[0].top, mid = sy.staves[0].mid;
+		var p = pointIn(el, ev), k = staffNear(sy, p.y), top = sy.staves[k].top, mid = sy.staves[k].mid;
+		var first = sy.staves[0].top, last = sy.staves[sy.staves.length - 1].top;
 		var best = null;
-		ui.layout.engraved.r.notes.forEach(function (n) { if (n.sys !== si) { return; } var d = Math.abs(n.x - p.x); if (!best || d < best.d) { best = { n: n, d: d }; } });
+		// the nearest note across, on the staff pointed at first (a grand staff has two), notes before rests
+		ui.layout.engraved.r.notes.forEach(function (n) { if (n.sys !== si) { return; } var d = Math.abs(n.x - p.x) + (sy.staves.length > 1 && staffNear(sy, n.y) !== k ? 3 * SP : 0) + (n.rest ? 0.3 * SP : 0); if (!best || d < best.d) { best = { n: n, d: d }; } });
 		var bar = sy.barX.filter(function (b) { return p.x >= b.x0 && p.x <= b.x1; })[0];
-		var zone = p.y < top - 7 * SP ? 'above' : p.y <= top + 9 * SP ? 'staff' : 'below';
-		var step = RDStave.stepAt(sy, 0, p.y);
-		return { si: si, x: p.x, y: p.y, top: top, mid: mid, near: best && best.d < 1.3 * SP ? best.n : null, nearest: best && best.n, bar: bar ? bar.k : null, zone: zone, step: step };
+		var zone = p.y < first - 7 * SP ? 'above' : p.y <= last + 9 * SP ? 'staff' : 'below';
+		var step = RDStave.stepAt(sy, k, p.y);
+		var bx = best ? Math.abs(best.n.x - p.x) : 0;
+		return { si: si, staff: k, x: p.x, y: p.y, top: top, mid: mid, near: best && bx < 1.3 * SP ? best.n : null, nearest: best && best.n, bar: bar ? bar.k : null, zone: zone, step: step };
+	}
+	/* On a grand staff, the staff a point is nearest (measured from each staff's middle line). */
+	function staffNear(sy, y) {
+		var k = 0;
+		sy.staves.forEach(function (st, j) { if (Math.abs(y - (st.top + 2 * SP)) < Math.abs(y - (sy.staves[k].top + 2 * SP))) { k = j; } });
+		return k;
 	}
 	function pitchOfStep(step, bi) {
 		var L = 'CDEFGAB'.charAt(((step % 7) + 7) % 7);
@@ -537,7 +592,19 @@
 			var r = target ? NM.fromIndex(S, target.i) : null;
 			if (r) { NE.caret = { bi: r.bi, tick: NM.startOf(S, r.bi, r.ii, r.v) }; }
 			else if (h.bar != null) { NE.caret = { bi: h.bar, tick: 0 }; }
-			NE.writePitches([pitchOfStep(h.step, NE.caret.bi)], 'Note');
+			// on a grand staff, the staff clicked chooses the voice: 1 or 2 on the treble, 3 or 4 on the bass
+			if (isGrand() && NE.input) {
+				// voice 4 (where a partimento's given bass is) only when chosen: a click from voice 2 goes to the tenor
+				var want = h.staff === 1 ? (NE.voice === 4 ? 4 : 3) : (NE.voice === 2 ? 2 : 1);
+				if (want !== NE.voice) { NE.voice = want; }
+			}
+			var pc = pitchOfStep(h.step, NE.caret.bi);
+			// Shift (or Chord on the dock): add the pitch to the chord already there
+			if ((ev.shiftKey || ui.chord) && NE.input) {
+				var at = NM.itemAt(S, NE.caret.bi, NE.caret.tick, NE.voice);
+				if (at && at.start === NE.caret.tick && at.item.k === 'n') { NE.addPitchAt({ bi: NE.caret.bi, ii: at.i, v: NE.voice }, pc); if (ui.chord) { ui.chord = false; refreshDock(); } return; }
+			}
+			NE.writePitches([pc], 'Note');
 			return;
 		}
 		var extend = ev.shiftKey || !!ui.range;
@@ -548,9 +615,9 @@
 	function textAt(ev) {
 		var h = hitTest(ev); if (!h || !h.nearest) { return false; }
 		var r = NM.fromIndex(NE.score, h.nearest.i); if (!r) { return false; }
-		var it = NE.item(r), sy = sysInfo(h.si), top = sy.staves[0].top;
+		var it = NE.item(r), sy = sysInfo(h.si), top = sy.staves[0].top, low = sy.staves[sy.staves.length - 1].top;
 		if (h.y < top - 0.5 * SP) { openEntry(it.above && !it.sym ? 'above' : 'sym', r); return true; }
-		if (h.y > top + 4.5 * SP && (!NE.score.view.tab || h.y < top + 6.5 * SP || it.text)) { openEntry('text', r); return true; }
+		if (sy.staves.length > 1 ? h.y > low + 4.5 * SP : h.y > top + 4.5 * SP && (!NE.score.view.tab || h.y < top + 6.5 * SP || it.text)) { openEntry('text', r); return true; }
 		return false;
 	}
 	var touches = {}, tap = null, lastTap = null, pinch = null;
@@ -617,7 +684,7 @@
 	$('desk').addEventListener('wheel', function (ev) { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); zoom(ev.deltaY < 0 ? 1 : -1); } }, { passive: false });
 
 	/* ---------- clicks on the chrome ---------- */
-	$('tabs').addEventListener('click', function (ev) { var b = ev.target.closest('button'); if (!b) { return; } ui.tab = b.dataset.tab; refreshRibbon(); });
+	$('tabs').addEventListener('click', function (ev) { var b = ev.target.closest('button'); if (!b) { return; } ui.tab = b.dataset.tab; refreshRibbon(); refreshInspector(); });
 	$('ribbon').addEventListener('click', function (ev) { var b = ev.target.closest('[data-b]'); if (b && ribbonActs[+b.dataset.b]) { ribbonActs[+b.dataset.b].act(); } });
 	$('ribbon').addEventListener('input', function (ev) {
 		var t = ev.target;
@@ -650,6 +717,7 @@
 			if (c === 'info') { dlgInfo(); } else if (c === 'setup') { dlgSetup(); }
 			else if (/^acc/.test(c)) { C.acc(+c.slice(3)); } else if (C[c]) { C[c](); }
 		}
+		if (b.dataset.px != null && ui.pxReview) { var m = ui.pxReview.marks[+b.dataset.px]; if (m) { pxGoTo(m); } return; }
 		if (b.dataset.art) { C.art(b.dataset.art); }
 		if (b.dataset.flag) { if (b.dataset.flag === 'tie') { NE.change(function (it) { it.tie = !it.tie; }, 'Tie'); } else { NE.toggleFlag(b.dataset.flag); } }
 		if (b.dataset.mark) { NE.toggleMark(b.dataset.mark); }
@@ -672,8 +740,8 @@
 	$('inspector').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.target.blur(); focusDesk(); } if (ev.key === 'Escape') { focusDesk(); } });
 
 	/* ---------- typing text onto the score (chord symbols, dynamics, text under notes) ---------- */
-	var ENTRY = { sym: 'Chord', dyn: 'Dynamic', text: 'Under the note', above: 'Words above', finger: 'Finger' };
-	var PLACEHOLDER = { sym: 'Cmaj7', dyn: 'mf', text: '1 &', above: 'rit.', finger: '1' };
+	var ENTRY = { sym: 'Chord', dyn: 'Dynamic', text: 'Under the note', above: 'Words above', finger: 'Finger', fig: 'Figures' };
+	var PLACEHOLDER = { sym: 'Cmaj7', dyn: 'mf', text: '1 &', above: 'rit.', finger: '1', fig: '6/4, 5/3' };
 	function openEntry(field, ref) {
 		var r = ref || (NE.input ? (NE.last || (function () { var c = NE.caret, bi = Math.min(c.bi, NE.score.bars.length - 1); var at = NM.itemAt(NE.score, bi, c.tick, NE.voice); return at ? { bi: bi, ii: at.i, v: NE.voice } : null; })()) : NE.targets()[0]);
 		if (!r) { NE.say('Choose the note the ' + ENTRY[field].toLowerCase() + ' goes on'); return; }
@@ -681,11 +749,11 @@
 		NE.selectItem(r);
 		var n = ui.byI[NM.indexOf(NE.score, r.bi, r.ii, r.v)], el = n && sysEl(n.sys);
 		if (!el) { return; }
-		var sy = sysInfo(n.sys), y = field === 'sym' || field === 'above' || field === 'finger' ? sy.staves[0].top - 2.6 * SP : sy.staves[0].top + 6.2 * SP;
+		var sy = sysInfo(n.sys), y = field === 'sym' || field === 'above' ? sy.staves[0].top - 2.6 * SP : field === 'finger' ? n.y - 2.6 * SP : sy.staves[staffNear(sy, n.y)].top + 6.2 * SP;
 		var p = el.createSVGPoint(); p.x = n.x - HEAD / 2; p.y = y; p = p.matrixTransform(el.getScreenCTM());
 		var box = $('entry'); box.classList.add('on'); box.style.left = Math.max(8, p.x - 10) + 'px'; box.style.top = Math.max(8, p.y - 18) + 'px';
 		$('entryLabel').textContent = ENTRY[field];
-		var inp = $('entryInput'); inp.value = NE.item(r)[field] || ''; inp.placeholder = PLACEHOLDER[field];
+		var inp = $('entryInput'); inp.value = field === 'fig' ? NM.figsText(NE.item(r).figs).replace(/#/g, '♯').replace(/b(?=\d|$)/g, '♭') : NE.item(r)[field] || ''; inp.placeholder = PLACEHOLDER[field];
 		ui.entry = { field: field, ref: r };
 		inp.focus(); inp.select();
 	}
@@ -704,12 +772,173 @@
 		var list = NM.flat(NE.score, e.ref.v), k = -1;
 		list.forEach(function (x, j) { if (x.bi === e.ref.bi && x.ii === e.ref.ii) { k = j; } });
 		var nk = k + go;
-		while (e.field === 'finger' && list[nk] && list[nk].item.k !== 'n') { nk += go; }
+		while ((e.field === 'finger' || e.field === 'fig') && list[nk] && list[nk].item.k !== 'n') { nk += go; }
 		var r = list[nk];
 		if (!r) { closeEntry(); return; }
 		openEntry(e.field, { bi: r.bi, ii: r.ii, v: r.v });
 	});
 	$('entryInput').addEventListener('blur', function () { setTimeout(function () { if (ui.entry && document.activeElement !== $('entryInput')) { NE.setText(ui.entry.ref, ui.entry.field, $('entryInput').value); $('entry').classList.remove('on'); ui.entry = null; } }, 120); });
+
+	/* ---------- partimento ---------- */
+
+	function pxParams() { return (NE.score.partimento || {}).params || 'all'; }
+	function setParams(k) {
+		NE.edit(function () { var s = NE.score; s.partimento = s.partimento || { given: 'bass', id: 'px' + Date.now().toString(36) }; s.partimento.params = k; }, 'Parameters');
+		NE.say('Parameters: ' + NPT.PARAMS[k].name.toLowerCase());
+	}
+	function showInspector() { if (isTouch()) { openSide(true); } else if ($('inspector').hidden) { $('inspector').hidden = false; sideEmpty(); } }
+	function pxRun() { return NPT.review(NE.score); }
+	function pxCheck() {
+		if (!isGrand()) { NE.say('A realisation is checked on the grand staff: Instrument, key, time, Clef'); }
+		ui.pxReview = ui.pxReview ? null : pxRun();
+		if (ui.pxReview) { NE.say(ui.pxReview.verdict); showInspector(); }
+		refreshInspector(); refreshOverlay(); refreshRibbon();
+	}
+	/* Where a mark is, in words: bar and beat. */
+	function pxWhere(at) {
+		var S = NE.score, B = NM.beatLen(S, at.bi), t = at.tick + NM.barOffset(S, at.bi);
+		return (at.bi === 0 && S.bars[0].len ? 'Pickup' : 'Bar ' + NM.barNumber(S, at.bi)) + ', beat ' + (Math.floor(t / B) + 1) + (t % B ? '+' : '');
+	}
+	function pxGoTo(m) {
+		var r = m.refs[0];
+		if (r) { NE.selectItem(r); for (var k = 1; k < m.refs.length; k++) { NE.selectItem(m.refs[k], true); } }
+		NE.say(pxWhere(m.at) + ': ' + m.text);
+	}
+	var LEVEL_WORD = { fault: 'Fault', weak: 'Style', tip: 'Better' };
+	function pxPanel(S) {
+		var px = S.partimento || {}, key = NPT.keyInfo(S.setup.key, S.setup.mode), h = '<hr><h2>Partimento</h2>';
+		h += '<p class="what">' + esc(pretty(px.title || S.meta.title || 'Untitled')) + '</p>';
+		if (px.note) { h += '<p class="hint">' + esc(px.note) + '</p>'; }
+		h += '<p class="hint">' + (px.source ? esc(pretty(px.source)) + ' · ' : '') + 'Given ' + (px.given === 'melody' ? 'melody' : 'bass') + (px.figured ? ', figured (no figure: 5/3)' : '') + ' · ' + NPT.PARAMS[pxParams()].name.toLowerCase() + (isGrand() ? '' : ' · <b>realise on the grand staff</b> (Instrument, key, time)') + '</p>';
+		if (ui.pxChords) {
+			h += '<p class="hint">' + esc(key.name) + (key.mode === 'minor' ? ' (V and vii° with the raised leading note)' : '') + '</p><table class="nt-px-chords"><tbody>' +
+				NPT.chordsOf(key).map(function (c) { return '<tr><th>' + c.roman + '</th><td>' + c.tones.map(NPT.pcPretty).join(' ') + '</td><td class="q">' + esc(c.symbol) + '</td></tr>'; }).join('') + '</tbody></table>';
+		}
+		if (ui.pxReview) {
+			var rv = ui.pxReview;
+			h += '<p class="nt-px-verdict ' + (rv.faults ? 'fault' : rv.weak ? 'weak' : 'ok') + '">' + esc(rv.verdict) + '</p>';
+			if (rv.marks.length) {
+				h += '<div class="nt-px-marks">' + rv.marks.map(function (m, k) { return '<button type="button" class="nt-px-mark ' + m.level + '" data-px="' + k + '"><b>' + LEVEL_WORD[m.level] + '</b> ' + esc(pxWhere(m.at)) + ': ' + esc(pretty(m.text)) + '</button>'; }).join('') + '</div>';
+			}
+			h += '<p class="hint">Checking as you write. Red: a fault against the rules; orange: a point of style; blue: a better choice there was to make.</p>';
+		}
+		h += '<div class="btns"><button data-c="pxCheck" aria-pressed="' + !!ui.pxReview + '">' + (ui.pxReview ? 'Stop checking' : 'Check') + '</button><button data-c="pxModel">Model answer</button></div>';
+		return h;
+	}
+	/* The model realisation written into the voices: one step, so Undo brings back what was there. */
+	function pxModel() {
+		var S = NE.score, own = [1, 2, 3].some(function (v) { return S.bars.some(function (b) { var l = NM.itemsOf(b, v); return l && l.some(function (it) { return it.k === 'n'; }); }); });
+		if ((S.partimento || {}).given === 'melody') { own = [2, 3, 4].some(function (v) { return S.bars.some(function (b) { var l = NM.itemsOf(b, v); return l && l.some(function (it) { return it.k === 'n'; }); }); }); }
+		function go() {
+			var ok = NE.edit(function () {
+				var m = NPT.modelScore(NE.score);
+				if (!m) { throw new Error('there is no realisation of this within the rules and the parameters'); }
+				NE.score.bars = m.score.bars; NE.score.setup.clef = 'grand'; NE.score.view.tab = false;
+				return true;
+			}, 'Model answer');
+			if (ok) { NE.say('A model realisation: compare it with yours (Ctrl+Z brings yours back)'); }
+		}
+		if (own) { dialog('Model answer', '<p>The model realisation takes the place of the notes in your realisation. <b>Undo</b> (Ctrl+Z) brings yours back.</p>', [{ label: 'Cancel', quiet: true }, { label: 'Write the model', act: go }]); }
+		else { go(); }
+	}
+	/* The collection: NOTATE's exercises and your own. */
+	function dlgCollection() {
+		var mine = NPX.mine(), groups = {};
+		NPX.list.forEach(function (ex, k) { var g = (ex.source || '').split(' · ')[0] || 'NOTATE'; (groups[g] = groups[g] || []).push({ ex: ex, k: k }); });
+		var body = Object.keys(groups).map(function (g) {
+			return '<h3 class="nt-px-h">' + esc(pretty(g)) + '</h3>' + groups[g].map(function (e) { return '<button type="button" class="nt-px-ex" data-open="b' + e.k + '"><b>' + esc(pretty(e.ex.title)) + '</b><span>' + esc(pretty((e.ex.source || '').split(' · ').slice(1).join(' · ') || RDM.keyName(e.ex.key, e.ex.mode))) + ' · given ' + e.ex.given + '</span></button>'; }).join('');
+		}).join('');
+		// yours, grouped by where they come from (a source's first part), in the order they came
+		var mineGroups = [], byName = {};
+		mine.forEach(function (s, k) { var g = (s.partimento.source || '').split(' · ')[0] || 'Mine'; if (!byName[g]) { byName[g] = []; mineGroups.push(g); } byName[g].push(k); });
+		body += mine.length ? mineGroups.map(function (g) {
+			return '<h3 class="nt-px-h">' + esc(pretty(g)) + '</h3>' + byName[g].map(function (k) { var s = mine[k], rest = (s.partimento.source || '').split(' · ').slice(1).join(' · ');
+				return '<div class="nt-px-row"><button type="button" class="nt-px-ex" data-open="m' + k + '"><b>' + esc(pretty(s.partimento.title || s.meta.title)) + '</b><span>' + esc(pretty(rest || RDM.keyName(s.setup.key, s.setup.mode))) + ' · ' + esc(RDM.keyName(s.setup.key, s.setup.mode)) + ' · given ' + s.partimento.given + '</span></button><button type="button" class="nt-quiet" data-forget="' + k + '" title="Take it out of your collection">×</button></div>'; }).join('');
+		}).join('') : '<h3 class="nt-px-h">Mine</h3><p class="hint">None yet. Write a bass or melody, then Partimento: Save as exercise; or Import a file of exercises.</p>';
+		var d = dialog('Partimento collection', '<div class="nt-px-list">' + body + '</div>', [
+			{ label: 'Close', quiet: true },
+			{ label: 'Export mine', act: function () { if (!mine.length) { NE.say('Your collection is empty'); return false; } NIO.download('partimento-collection.partimenti.json', NPX.exportText(), 'application/json'); NE.say('Your collection, as a file: Import it in another browser'); return false; } },
+			{ label: 'Import…', act: function () { pxImport(d); return false; } }].concat(root.NCL && NCL.on() ? [
+			{ label: 'Nextcloud', act: function () { cloudCollection(); return false; }, title: 'Bring in your collection from Nextcloud and send it back with this browser\'s exercises, so every device has them all' }] : []), 'Choose a given bass or melody to figure and realise.');
+		d.querySelector('.nt-px-list').addEventListener('click', function (ev) {
+			var b = ev.target.closest('button'); if (!b) { return; }
+			if (b.dataset.forget != null) { var s0 = mine[+b.dataset.forget]; NPX.forget(s0.partimento.id); d.close(); dlgCollection(); NE.say('Taken out of your collection'); return; }
+			if (!b.dataset.open) { return; }
+			var o = b.dataset.open, score = o.charAt(0) === 'b' ? NPX.build(NPX.list[+o.slice(1)]) : NM.check(NM.clone(mine[+o.slice(1)]));
+			delete score.id; score = NM.check(score);
+			d.close();
+			confirmDiscard(function () {
+				NE.load(score); fitWidth();
+				ui.tab = 'partimento'; refreshRibbon(); showInspector(); refreshInspector();
+				NE.say('Given ' + score.partimento.given + ': write the realisation in voices ' + (score.partimento.given === 'melody' ? '2 to 4' : '1 to 3') + ' (Ctrl+Alt+1 to 4), or keyboard style in voice 1');
+			});
+		});
+	}
+	/* A file of exercises (a .partimenti.json) into your collection. */
+	function pxImport(d) {
+		var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+		inp.onchange = function () {
+			var f = inp.files && inp.files[0]; if (!f) { return; }
+			f.text().then(function (text) {
+				try { var n = NPX.importText(text); NE.say(n + (n === 1 ? ' exercise' : ' exercises') + ' added to your collection'); if (d && d.open) { d.close(); } dlgCollection(); }
+				catch (e) { NE.say(e.message); }
+			});
+		};
+		inp.click();
+	}
+	/* This score's bass (or melody) as an exercise in your collection. */
+	function dlgSaveExercise() {
+		var S = NE.score, px = S.partimento || {};
+		var guess = px.given || (isGrand() && !S.bars.some(function (b) { return b.v3 || b.v4; }) ? 'melody' : 'bass');
+		dialog('Save as exercise', '<div class="grid2">' +
+			'<label for="px-title">Title</label><input id="px-title" type="text" value="' + esc(px.title || S.meta.title || '') + '">' +
+			'<label for="px-source">Source</label><input id="px-source" type="text" value="' + esc(px.source || S.meta.subtitle || '') + '" placeholder="Vidal, 5/3 basses no. 3">' +
+			'<label for="px-given">Given</label><select id="px-given"><option value="bass"' + (guess === 'bass' ? ' selected' : '') + '>The bass</option><option value="melody"' + (guess === 'melody' ? ' selected' : '') + '>The melody</option></select>' +
+			'<label for="px-params">Parameters</label><select id="px-params">' + ['root', 'first', 'second', 'all'].map(function (k) { return '<option value="' + k + '"' + (pxParams() === k ? ' selected' : '') + '>' + NPT.PARAMS[k].name + '</option>'; }).join('') + '</select>' +
+			'</div><p class="hint">The given part is kept, with its figures; the other voices are left empty for the realisation.</p>', [
+			{ label: 'Cancel', quiet: true },
+			{ label: 'Save to my collection', act: function () {
+				var given = val('px-given'), ex = pxExercise(NE.score, given);
+				if (!ex) { NE.say('There is no ' + given + ' to save: write it first'); return; }
+				ex.meta.title = val('px-title').trim() || 'Untitled'; ex.meta.subtitle = val('px-source').trim();
+				ex = NPT.makeExercise(ex, { given: given, params: val('px-params'), source: ex.meta.subtitle, id: px.id });
+				ex.partimento.title = ex.meta.title;
+				NE.say(NPX.keep(ex) ? 'Saved to your collection (Partimento: Collection)' : 'The browser would not keep it: it may be full');
+			} }]);
+	}
+	/* The given part alone on a grand staff: the bass in voice 4, or the melody in voice 1. */
+	function pxExercise(S, given) {
+		var src = given === 'melody' ? 1 : S.setup.clef !== 'grand' ? 1 : S.bars.some(function (b) { return b.v4 && b.v4.some(function (it) { return it.k === 'n'; }); }) ? 4 : S.bars.some(function (b) { return b.v3; }) ? 3 : 1;
+		var s = NM.clone(S), any = false;
+		s.setup.clef = 'grand'; s.view.tab = false; delete s.partimento;
+		s.bars.forEach(function (b, bi) {
+			var list = (NM.itemsOf(S.bars[bi], src) || NM.emptyItems()).map(function (it) {
+				var c = NM.clone(it);
+				if (c.k === 'n') { c.p = [given === 'melody' ? c.p[c.p.length - 1] : c.p[0]]; any = true; delete c.pos; }
+				return c;
+			});
+			b.items = given === 'melody' ? list : NM.emptyItems(); delete b.v2; delete b.v3; delete b.v4;
+			if (given !== 'melody') { b.v4 = list; }
+			[1, 2, 3, 4].forEach(function (v) { NM.tidyBar(s, bi, v); });
+		});
+		return any ? s : null;
+	}
+	/* Submit for review: the verdict and the marks, to copy into a message, with the score and a PDF. */
+	function dlgSubmit() {
+		var S = NE.score, rv = NPT.review(S), px = S.partimento || {}, key = NPT.keyInfo(S.setup.key, S.setup.mode);
+		var text = 'Partimento: ' + (px.title || S.meta.title) + (px.source ? ' (' + px.source + ')' : '') + '\n' +
+			key.name + ' · given ' + (px.given || 'bass') + ' · ' + NPT.PARAMS[pxParams()].name.toLowerCase() + '\n' +
+			'Chords: ' + rv.info.map(function (i) { return i.label; }).join(' ') + '\n\n' +
+			'Checked by NOTATE: ' + rv.verdict + '\n' +
+			rv.marks.map(function (m) { return '- ' + LEVEL_WORD[m.level] + ', ' + pxWhere(m.at) + ': ' + m.text; }).join('\n');
+		dialog('Submit for review', '<p class="nt-px-verdict ' + (rv.faults ? 'fault' : rv.weak ? 'weak' : 'ok') + '">' + esc(rv.verdict) + '</p>' +
+			'<label>The review, to paste into a message</label><textarea id="px-text" readonly style="min-height:180px">' + esc(pretty(text)) + '</textarea>' +
+			'<p class="hint">Send it with the score file (it opens in NOTATE with the marks) and a PDF of the page.</p>', [
+			{ label: 'Close', quiet: true },
+			{ label: 'Copy the review', act: function () { copyText(pretty(text)); return false; } },
+			{ label: 'Save the score', act: function () { doSave(true); } },
+			{ label: 'Print or PDF', act: function () { doPrint(); } }]);
+	}
 
 	/* ---------- the keyboard ---------- */
 	function focusDesk() { if (document.activeElement !== $('desk') && !ui.entry) { $('desk').focus({ preventScroll: true }); } }
@@ -722,7 +951,10 @@
 		var k = ev.key, code = ev.code, mod = ev.ctrlKey || ev.metaKey, sh = ev.shiftKey, alt = ev.altKey;
 		var done = true;
 		if (k !== ' ' && NP.playing && !mod) { NP.stop(); }
-		if (mod) {
+		if (mod && alt && /^Digit[1-4]$/.test(code)) { NE.setVoice(DIG[code]); } // Sibelius's voice keys
+		else if (mod && alt && code === 'KeyF') { C.fig(); } // Sibelius's figured bass
+		else if (mod && alt && code === 'KeyK') { pxCheck(); }
+		else if (mod) {
 			var lk = k.length === 1 ? k.toLowerCase() : k;
 			if (lk === 'z') { sh ? C.redo() : C.undo(); }
 			else if (lk === 'y') { C.redo(); }
@@ -821,22 +1053,102 @@
 	/* ---------- files ---------- */
 	function confirmDiscard(go) {
 		if (!NE.dirty) { go(); return; }
-		dialog('Leave this score?', '<p>' + esc(pretty(NE.score.meta.title)) + ' has changes that are not saved to a file. A copy stays in Recent either way.</p>', [
-			{ label: 'Keep working', quiet: true },
-			{ label: 'Save first', quiet: true, act: function () { doSave(false).then(go); } },
-			{ label: 'Leave it', act: function () { NIO.remember(NE.score, NE.file.name); go(); } }]);
+		dialog('Save the changes first?', '<p><b>' + esc(pretty(NE.score.meta.title)) + '</b> has changes that are not saved to a file' + (NE.file && NE.file.name ? ' (' + esc(NE.file.name) + ')' : '') + '.</p>' +
+			'<p class="hint"><b>Save first</b> saves it to its file' + (NE.file && NE.file.cloud ? ' in Nextcloud' : '') + ', then goes on. <b>Don\'t save</b> goes on without saving to a file: the score as it is now stays in <b>File: Recent</b> in this browser, to open again. <b>Cancel</b> goes back to it.</p>', [
+			{ label: 'Cancel', quiet: true },
+			{ label: 'Don\'t save', quiet: true, act: function () { NIO.remember(NE.score, NE.file.name, NE.file); go(); } },
+			{ label: 'Save first', act: function () { doSave(false).then(function () { if (!NE.dirty) { go(); } }); } }]);
 	}
 	function doSave(as) {
+		if (!as && NE.file && NE.file.cloud && root.NCL && NCL.on()) { return cloudSave(false); }
 		if (!root.showSaveFilePicker && NIO.canShareFiles() && isTouch()) { dlgShare('score'); return Promise.resolve(); }
 		return NIO.save(NE.score, NE.file, as).then(function (f) { NE.file = f; NE.dirty = false; NIO.autosave(NE.score, NE.file, false); NE.say('Saved as ' + f.name); refreshStatus(); }, function (err) { if (err && err.name !== 'AbortError') { NE.say('Not saved: ' + err.message); } });
 	}
 	function doOpen() {
 		confirmDiscard(function () {
 			NIO.open().then(function (o) {
-				NE.load(o.score, o.file); NIO.remember(o.score, o.file.name); fitWidth();
+				NE.load(o.score, o.file); NIO.remember(o.score, o.file.name, o.file); fitWidth();
 				var probs = NM.audit(o.score);
 				NE.say('Opened ' + o.file.name + (probs.length ? '. ' + probs.length + (probs.length > 1 ? ' things need' : ' thing needs') + ' a look: ' + probs[0] : ''));
 			}, function (err) { if (err && err.name !== 'AbortError' && err.message !== 'No file') { NE.say('Not opened: ' + err.message); } });
+		});
+	}
+	/* ---------- Nextcloud (Jack's own login: cloud.js) ---------- */
+	function cloudOpen() {
+		NE.say('Looking in your NOTATE folder…');
+		NCL.list().then(function (o) {
+			var files = o.files.filter(function (f) { return /\.lbsn$/i.test(f.name); });
+			dialog('Open from Nextcloud', files.length ? '<ul class="nt-recent">' + files.map(function (f, k) { return '<li><button type="button" data-c="' + k + '">' + esc(f.name.replace(/\.lbsn$/i, '')) + '<small>' + esc(f.name) + (f.modified ? ' · ' + new Date(f.modified * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '') + '</small></button></li>'; }).join('') + '</ul>' :
+				'<p>There are no scores in ' + esc(o.folder) + ' yet. <b>File: Nextcloud: Save</b> puts the score you have open there.</p>', [{ label: 'Close', quiet: true }], 'Your NOTATE folder, ' + o.folder + ', newest first.');
+			$('dialog').querySelectorAll('[data-c]').forEach(function (b) { b.addEventListener('click', function () {
+				var f = files[+b.dataset.c]; $('dialog').close();
+				confirmDiscard(function () { cloudLoad(f.name); });
+			}); });
+			NE.say('');
+		}, function (err) { NE.say('Nextcloud: ' + err.message); });
+	}
+	function cloudLoad(name) {
+		NE.say('Opening ' + name + '…');
+		return NCL.get(name).then(function (o) {
+			var sc; try { sc = NM.check(JSON.parse(o.text)); } catch (e) { NE.say(name + ' isn\'t a NOTATE score'); return; }
+			var file = { name: o.name, handle: null, cloud: true, etag: o.etag };
+			NE.load(sc, file); NIO.autosave(NE.score, NE.file, false); NIO.remember(sc, o.name, file); fitWidth();
+			var probs = NM.audit(sc);
+			NE.say('Opened ' + o.name + ' from Nextcloud' + (probs.length ? '. ' + probs[0] : ''));
+		}, function (err) { NE.say('Not opened: ' + err.message); });
+	}
+	/* Save to the folder. A score from the folder goes back to its own file, unless it has changed
+	   there since (another device): then it asks. A new one is given a name first. */
+	function cloudSave(as) {
+		if (as || !NE.file.cloud) {
+			return new Promise(function (resolve) {
+				dialog(as ? 'Save to Nextcloud as' : 'Save to Nextcloud', '<label for="f-cn">File name</label><input id="f-cn" type="text" value="' + esc(NCL.nameFor(NE.score, as ? null : NE.file).replace(/\.lbsn$/i, '')) + '"><p class="hint">It goes in your NOTATE folder as a .lbsn file. Open it on another device with <b>File: Nextcloud: Open</b>.</p>', [
+					{ label: 'Cancel', quiet: true, act: function () { resolve(); } },
+					{ label: 'Save', act: function () {
+						var n = NIO.safeName(val('f-cn').replace(/\.lbsn$/i, '')); if (!n) { return false; }
+						cloudPut(n + '.lbsn', '', false).then(resolve, resolve);
+					} }]);
+				setTimeout(function () { var i = document.getElementById('f-cn'); if (i) { i.select(); } }, 30);
+			});
+		}
+		return cloudPut(NE.file.name, NE.file.etag || '', false);
+	}
+	function cloudPut(name, base, force) {
+		var S = NE.score, text = JSON.stringify(S, null, 1);
+		NE.say('Saving ' + name + ' to Nextcloud…');
+		return NCL.put(name, text, base, force).then(function (o) {
+			if (NE.score !== S) { return; }
+			NE.file = { name: o.name, handle: null, cloud: true, etag: o.etag }; NE.dirty = false;
+			NIO.autosave(S, NE.file, false); NIO.remember(S, o.name, NE.file);
+			NE.say('Saved to Nextcloud as ' + o.name); refreshStatus();
+		}, function (err) {
+			if (err.exists) {
+				dialog('Replace ' + name + '?', '<p>There is already a score called <b>' + esc(name) + '</b> in your NOTATE folder' + whenWas(err.modified) + '.</p><p class="hint"><b>Replace it</b> puts this score in its place. <b>Cancel</b> keeps it, so you can choose another name with <b>Nextcloud: Save as</b>.</p>', [
+					{ label: 'Cancel', quiet: true }, { label: 'Replace it', act: function () { cloudPut(name, '', true); } }]);
+			} else if (err.conflict) {
+				dialog('Changed on another device', '<p><b>' + esc(name) + '</b> has been saved to Nextcloud from somewhere else' + whenWas(err.modified) + ' since you opened it here.</p><p class="hint"><b>Save as a copy</b> keeps both: this one under a new name. <b>Open theirs</b> puts this aside (it stays in File: Recent) and opens the other one. <b>Save over it</b> replaces the other one with this.</p>', [
+					{ label: 'Cancel', quiet: true },
+					{ label: 'Open theirs', quiet: true, act: function () { NIO.remember(S, null); cloudLoad(name); } },
+					{ label: 'Save over it', quiet: true, act: function () { cloudPut(name, '', true); } },
+					{ label: 'Save as a copy', act: function () { cloudPut(name.replace(/\.lbsn$/i, '') + ' (' + new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ').lbsn', '', false); } }]);
+			} else { NE.say('Not saved to Nextcloud: ' + err.message + '. Your changes are still kept in this browser.'); }
+		});
+	}
+	function whenWas(t) { return t ? ' (' + new Date(t * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : ''; }
+	/* The collection: Nextcloud's exercises come in (one with the same id is replaced), then the
+	   lot goes back, so each device ends with everything either had. */
+	function cloudCollection(again) {
+		NE.say('Bringing in your collection from Nextcloud…');
+		NCL.get(NCL.COLLECTION).then(function (o) { return o; }, function (err) { if (err.status === 404) { return { text: null, etag: '' }; } throw err; }).then(function (o) {
+			var n = o.text ? NPX.importText(o.text) : 0;
+			return NCL.put(NCL.COLLECTION, NPX.exportText(), o.etag, false).then(function () {
+				var all = NPX.mine().length;
+				NE.say('Collection in step with Nextcloud: ' + all + (all === 1 ? ' exercise' : ' exercises') + (n ? ' (' + n + ' from Nextcloud)' : ''));
+				if ($('dialog').open && $('dialog').querySelector('.nt-px-list')) { $('dialog').close(); dlgCollection(); }
+			});
+		}).catch(function (err) {
+			if ((err.conflict || err.exists) && !again) { cloudCollection(true); return; } // saved from elsewhere just now: once more
+			NE.say('Collection not in step with Nextcloud: ' + err.message);
 		});
 	}
 	function doPrint() { NE.deselect(); if (NE.input || NE.reinput) { NE.stopInput(); NE.deselect(); } setTimeout(function () { root.print(); }, 60); }
@@ -881,8 +1193,9 @@
 	}
 
 	/* ---------- dialogs ---------- */
+	var dialogGen = 0;
 	function dialog(title, body, buttons, lead) {
-		var d = $('dialog');
+		var d = $('dialog'), gen = ++dialogGen;
 		d.innerHTML = '<form method="dialog"><div class="hd"><h1>' + esc(title) + '</h1>' + (lead ? '<p>' + lead + '</p>' : '') + '</div><div class="bd">' + body + '</div><div class="ft">' +
 			buttons.map(function (b, k) { return '<button type="' + (b.submit ? 'submit' : 'button') + '" class="' + (b.quiet ? 'nt-quiet' : 'nt-action') + '" data-d="' + k + '">' + esc(b.label) + '</button>'; }).join('') + '</div></form>';
 		d.querySelectorAll('[data-d]').forEach(function (el) {
@@ -890,6 +1203,8 @@
 				ev.preventDefault();
 				var b = buttons[+el.dataset.d];
 				var keep = b.act ? b.act(d) === false : false;
+				// a button whose act opened another box (New after Don't save, say) leaves that one open
+				if (gen !== dialogGen) { return; }
 				if (!keep) { d.close(); focusDesk(); }
 			});
 		});
@@ -906,9 +1221,9 @@
 	var TIMES = ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/8', '5/8', '6/8', '7/8', '9/8', '12/8'];
 	function setupFields(s, isNew) {
 		return '<div class="grid2">' +
-			'<label for="f-strings">Instrument</label><select id="f-strings">' + [4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (s.setup.strings === n ? ' selected' : '') + '>' + n + '-string bass (' + NM.TUNINGS[n].map(function (p) { return RDM.parse(p).L; }).join(' ') + ')</option>'; }).join('') + '</select>' +
-			'<label for="f-frets">Frets</label><select id="f-frets">' + [20, 21, 22, 24].map(function (n) { return '<option' + ((s.setup.frets || 24) === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
-			'<label for="f-clef">Clef</label><select id="f-clef"><option value="bass"' + (s.setup.clef === 'bass' ? ' selected' : '') + '>Bass clef (written an octave above sounding)</option><option value="treble"' + (s.setup.clef === 'treble' ? ' selected' : '') + '>Treble clef (no TAB)</option></select>' +
+			'<label for="f-strings">Instrument</label><select id="f-strings"' + (s.setup.clef === 'grand' ? ' disabled' : '') + '>' + [4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (s.setup.strings === n ? ' selected' : '') + '>' + n + '-string bass (' + NM.TUNINGS[n].map(function (p) { return RDM.parse(p).L; }).join(' ') + ')</option>'; }).join('') + '</select>' +
+			'<label for="f-frets">Frets</label><select id="f-frets"' + (s.setup.clef === 'grand' ? ' disabled' : '') + '>' + [20, 21, 22, 24].map(function (n) { return '<option' + ((s.setup.frets || 24) === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+			'<label for="f-clef">Clef</label><select id="f-clef"><option value="bass"' + (s.setup.clef === 'bass' ? ' selected' : '') + '>Bass clef (written an octave above sounding)</option><option value="grand"' + (s.setup.clef === 'grand' ? ' selected' : '') + '>Grand staff: piano, as written, 88 keys (no TAB)</option><option value="treble"' + (s.setup.clef === 'treble' ? ' selected' : '') + '>Treble clef (no TAB)</option></select>' +
 			'<label for="f-key">Key signature</label><select id="f-key">' + keyOptions(s.setup.key) + '</select>' +
 			'<label for="f-mode">Major or minor</label><select id="f-mode"><option value="major"' + (s.setup.mode !== 'minor' ? ' selected' : '') + '>Major</option><option value="minor"' + (s.setup.mode === 'minor' ? ' selected' : '') + '>Minor</option></select>' +
 			'<label for="f-time">Time signature</label><select id="f-time">' + TIMES.map(function (t) { return '<option' + (s.setup.time === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
@@ -929,6 +1244,12 @@
 			'</div>';
 	}
 	function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
+	/* A piano has no strings, frets or TAB: those fields rest while the grand staff is chosen. */
+	document.addEventListener('change', function (ev) {
+		if (!ev.target || ev.target.id !== 'f-clef') { return; }
+		var grand = ev.target.value === 'grand';
+		['f-strings', 'f-frets', 'f-tab'].forEach(function (id) { var e = document.getElementById(id); if (e) { e.disabled = grand || (id === 'f-tab' && ev.target.value !== 'bass'); } });
+	});
 	function readInfo() { return { title: val('f-title').trim() || 'Untitled', subtitle: val('f-subtitle').trim(), composer: val('f-composer').trim(), copyist: val('f-copyist').trim(), tempo: +val('f-tempo') || null, style: val('f-style').trim() }; }
 	function readSetup() { return { strings: +val('f-strings'), frets: +val('f-frets') || 24, clef: val('f-clef'), key: +val('f-key'), mode: val('f-mode'), time: val('f-time') }; }
 	function dlgNew() {
@@ -981,10 +1302,10 @@
 		NIO.recent().then(showRecent);
 	}
 	function showRecent(list) {
-		dialog('Recent scores', list.length ? '<ul class="nt-recent">' + list.map(function (r, k) { return '<li><button type="button" data-r="' + k + '">' + esc(pretty(r.title)) + '<small>' + esc(r.name || 'kept in this browser') + ' · ' + new Date(r.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + '</small></button></li>'; }).join('') + '</ul>' : '<p>Nothing yet. Scores you open or save appear here.</p>', [{ label: 'Close', quiet: true }]);
+		dialog('Recent scores', list.length ? '<ul class="nt-recent">' + list.map(function (r, k) { return '<li><button type="button" data-r="' + k + '">' + esc(pretty(r.title)) + '<small>' + esc(r.name ? (r.cloud ? 'Nextcloud: ' : '') + r.name : 'kept in this browser') + ' · ' + new Date(r.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + '</small></button></li>'; }).join('') + '</ul>' : '<p>Nothing yet. Scores you open or save appear here.</p>', [{ label: 'Close', quiet: true }]);
 		$('dialog').querySelectorAll('[data-r]').forEach(function (b) { b.addEventListener('click', function () {
 			var r = list[+b.dataset.r]; $('dialog').close();
-			confirmDiscard(function () { var sc = NM.check(NM.clone(r.score)); NIO.handleFor(sc.id).then(function (h) { NE.load(sc, { name: r.name, handle: h || null }); fitWidth(); }); });
+			confirmDiscard(function () { var sc = NM.check(NM.clone(r.score)); NIO.handleFor(sc.id).then(function (h) { NE.load(sc, r.cloud ? { name: r.name, handle: null, cloud: true, etag: r.cloud.etag } : { name: r.name, handle: h || null }); fitWidth(); }); });
 		}); });
 	}
 	function dlgReadOut() {
@@ -1019,11 +1340,80 @@
 			'<p>The music is drawn by the same engraver as the Read room (Read 1.14.0), in Bravura\'s symbols, so a page from here and a figure in the app look like one hand. Bravura is © Steinberg Media Technologies, under the SIL Open Font License; Oswald, Inter and DejaVu Sans Mono are under their own open licences (see the fonts folder).</p>' +
 			'<p>Version ' + VERSION + ' · desktop. Scores are kept in this browser as you work and saved as .lbsn files.</p>', [{ label: 'Close' }]);
 	}
+	/* Help: the partimento workflow, from a new given bass to a checked realisation. */
+	function dlgSaveGuide() {
+		var cloud = root.NCL && NCL.on(), apple = !root.showSaveFilePicker && NIO.canShareFiles() && isTouch();
+		var sec = function (title, items) { return '<h3 class="nt-keys">' + title + '</h3><ul class="nt-guide">' + items.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>'; };
+		var body =
+			'<p>NOTATE keeps your work in two places: a <b>copy in this browser</b>, kept as you go, and a <b>file</b>, when you save. The bottom right of the window always says which: a file name, or <b>not saved to a file</b>, with <b>changed</b> when there are changes the file doesn\'t have yet.</p>' +
+			sec('Kept as you go', [
+				'Every change is kept in this browser straight away. Close the window or reload, and the score is back as you left it, changes and all.',
+				'<b>File: Recent</b> lists the last 12 scores you opened, saved or put aside, in this browser. Choose one to carry on with it.',
+				'The browser\'s copy is not a backup. Clearing the browser\'s data, a private window, or another browser or device won\'t have it. Save to a file for anything you want to keep.']) +
+			sec('Saving to a file', [
+				'<b>Save</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) and <b>Save as</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) write a <b>.lbsn</b> file: the score itself, which any copy of NOTATE opens.',
+				'<b>Chrome and Edge</b> on a computer ask where the first time, then Save writes over that same file. Save as starts a new one.',
+				'<b>Safari and Firefox</b> on a computer can\'t write back to a file: each Save downloads a new copy to Downloads (score.lbsn, then score (1).lbsn and so on). Keep the newest.',
+				'<b>On an iPad</b>, Save opens the share sheet: <b>Save to Files</b> puts it on the iPad, in iCloud Drive or in the Nextcloud app\'s folders.' + (apple ? ' (That is how this device saves.)' : ''),
+				'<b>File: Open</b> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) opens a .lbsn file. <b>PDF</b>, <b>SVG</b>, <b>PNG</b> and <b>MusicXML</b> are copies to print or send on: they don\'t open again as a score.']) +
+			sec('New, Open and unsaved changes', [
+				'<b>File: New</b> and <b>Open</b> (and the examples, Recent and the collection) replace the score on screen. If it has changes not saved to a file, NOTATE asks first:',
+				'<b>Save first</b> saves it, then goes on. <b>Don\'t save</b> goes on without saving to a file: the score as it was stays in <b>File: Recent</b>, so nothing is lost until it drops off the list. <b>Cancel</b> goes back to it.',
+				'A score with nothing unsaved (just saved, or just opened) is replaced without asking.']) +
+			(cloud ? sec('Nextcloud (yours alone)', [
+				'<b>File: Nextcloud: Save</b> puts the score in your NOTATE folder in Nextcloud. From then on <kbd>Ctrl</kbd>+<kbd>S</kbd> saves it there, and the bottom right says <b>Nextcloud:</b> and its name.',
+				'<b>File: Nextcloud: Open</b>, on any device signed in to leithbass.space as you, lists the folder, newest first.',
+				'If the same score was saved from another device after you opened it here, Save asks: keep both (<b>Save as a copy</b>), <b>Open theirs</b>, or <b>Save over it</b>. Nothing is overwritten without asking.',
+				'Offline, it is still kept in this browser: save to Nextcloud when you are back online.',
+				'<b>Partimento: Collection: Nextcloud</b> brings in the exercises kept there and sends back everything this browser has, so each device ends up with them all. Do it on each device after adding exercises. (An exercise you forget on one device comes back from Nextcloud unless you forget it everywhere.)']) : '') +
+			sec('The partimento collection', [
+				'Your own exercises (<b>Partimento: Save as exercise</b>, or imported) are kept in this browser, apart from scores. <b>Export mine</b> writes them to a file; <b>Import</b> brings a file of them into another browser.']);
+		dialog('Saving and where your work is kept', body, [{ label: 'Close' }]);
+	}
+	function dlgPxGuide() {
+		var K = function (k) { return k.split(' ').map(function (x) { return /^[A-Z0-9↑↓←→+]|^Ctrl|^Alt|^Shift|^Space|^Esc|^Enter/.test(x) && x.length < 18 ? '<kbd>' + esc(x) + '</kbd>' : esc(x); }).join(' '); };
+		var sec = function (title, steps) { return '<h3 class="nt-keys">' + title + '</h3><ol class="nt-guide">' + steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>'; };
+		var body =
+			'<p>A partimento is a given bass (or melody) that you figure and realise in four parts. NOTATE keeps given basses in a <b>collection</b>, opens one on a grand staff with the bass in place, and checks your realisation against the rules of voice leading as you write.</p>' +
+			sec('1 · Make a new given bass', [
+				'<b>File: New</b>, then <b>Instrument, key, time</b>: the key and time signature. Leave the clef as <b>bass clef</b> (or choose the <b>grand staff</b>, and write the bass on the bass staff).',
+				'Write the bass: press ' + K('N') + ' for note input, choose a length (' + K('4') + ' a crotchet, ' + K('5') + ' a minim, ' + K('6') + ' a semibreve), then type the letters ' + K('A') + ' to ' + K('G') + ' (' + K('Ctrl+↑') + ' ' + K('Ctrl+↓') + ' move a note an octave). ' + K('Esc') + ' ends note input.',
+				'Add figures if it is a figured bass: click the first note, press ' + K('Ctrl+Alt+F') + ', type the figure (<b>6</b>, <b>6/4</b>, <b>7</b>, <b>♯</b>, <b>+6/3</b>) and ' + K('Space') + ' for the next note; ' + K('Enter') + ' to finish. A comma shares a held note between figures (<b>6/4, 5/3</b>); <b>@</b> puts one on a beat (<b>6/4@3</b>).',
+				'<b>Partimento: Save as exercise</b>. Give it a title and a source, set <b>Given</b> to <b>The bass</b> and choose the <b>parameters</b> (root position only, first inversion only, second inversion only, or all). It goes into your collection with the bass and its figures only: the score you wrote it in is untouched.'
+			]) +
+			sec('2 · Open a given bass from the collection', [
+				'<b>Partimento: Collection</b>. NOTATE\'s own exercises are at the top; yours are under their source. <b>Import…</b> adds a file of exercises (the Vidal triads, say); <b>Export mine</b> saves yours as a file, to keep or to open in another browser. Your collection lives in this browser until you export it.',
+				'Choose one. It opens on a grand staff: the given bass in <b>voice 4</b> on the bass staff, the treble staff empty, and the exercise\'s notes in the inspector.'
+			]) +
+			sec('3 · Study it first', [
+				'<b>Key and chords</b> shows the key\'s chords spelled on each degree (in minor, V and vii° with the raised leading note). Try spelling them yourself first.',
+				'<b>Options</b> writes under each bass note the chords it could belong to, under the parameters. Write your own choices on paper first if you like, then compare.',
+				'The parameter buttons change what is allowed (and what the checker expects).'
+			]) +
+			sec('4 · Realise it yourself, in four parts', [
+				'Press ' + K('N') + ' for note input. The parts: <b>soprano</b> voice 1, <b>alto</b> voice 2 (treble staff), <b>tenor</b> voice 3 (bass staff), and the given <b>bass</b> in voice 4. Choose a voice with ' + K('Ctrl+Alt+1') + ' ' + K('Ctrl+Alt+2') + ' ' + K('Ctrl+Alt+3') + ' (⌘⌥ on a Mac), or the Voice buttons in the Note input tab.',
+				'Write one part at a time through the whole exercise. With note input off: choose the part\'s voice (' + K('Ctrl+Alt+1') + ' for the soprano), click the bass\'s first note, and press ' + K('N') + '. Writing starts at that note, in that voice. Choose the length (' + K('5') + ' a minim, say) and type the letters, one note per bass note: each lands as near as it can to the note before (' + K('Ctrl+↑') + ' ' + K('Ctrl+↓') + ' move the note just written an octave). ' + K('Esc') + ', then do the same for the next part.',
+				'Or with the mouse: in note input, a click on the staff writes a note at that pitch. On the treble staff it writes in voice 1 (or 2, if you are writing the alto); on the bass staff, in voice 3 (the tenor). Voice 4, the given bass, is left alone unless you choose it.',
+				'Or keyboard style: three notes over the bass, all in voice 1. Write the top note, then add the others with ' + K('Shift+A') + ' to ' + K('Shift+G') + ' adds that note above, ' + K('Shift+2') + ' to ' + K('Shift+8') + ' (an interval above), or ' + K('Shift') + '+click on the staff.',
+				'A wrong note: click it and type the right letter, or ' + K('↑') + ' ' + K('↓') + ' to move it. ' + K('Ctrl+Z') + ' undoes.'
+			]) +
+			sec('5 · Check it', [
+				'<b>Partimento: Check</b> (' + K('Ctrl+Alt+K') + '). The verdict and the marks appear in the inspector, and the notes they concern are coloured: <b style="color:#E0604F">red</b> a fault against the rules (parallel fifths and octaves, a doubled leading note, a chord that is not the figure\'s…), <b style="color:#E08A4A">orange</b> a point of style, <b style="color:#6E9BD1">blue</b> a better choice there was to make.',
+				'Click a mark to choose its notes, put it right, and watch the mark go: it checks again as you write. Check again to stop.',
+				'Stuck? <b>Model answer</b> writes a realisation into the voices to compare with yours; ' + K('Ctrl+Z') + ' brings yours back.'
+			]) +
+			sec('6 · Play it and send it', [
+				'<b>Play</b> (' + K('Space') + '): the grand staff plays on a piano, as written. The Play tab\'s Sound buttons choose bass or piano.',
+				'<b>Save</b> your realisation (' + K('Ctrl+S') + ') as a .lbsn file. The exercise in the collection stays clean, ready to realise again.',
+				'<b>Partimento: Submit</b> gives the verdict and the marks as text to paste into a message, with buttons to save the score and print a PDF, for your teacher to review.'
+			]);
+		dialog('Partimento: how to', body, [{ label: 'Close' }]);
+	}
 	function dlgKeys() {
 		var K = [
-			['Writing notes', [['N', 'Note input on or off (Esc ends it)'], ['I, Ctrl+Shift+I', 'Re-input: new pitches for the notes from the selection on, keeping the rhythm'], ['Alt+Shift+1, Alt+Shift+2', 'The first voice, or a second voice (stems down) on the same staff'], ['1 2 3 4 5 6', 'Length: demisemiquaver, semiquaver, quaver, crotchet, minim, semibreve'], ['.', 'Dot'], ['A to G', 'A note: the key\'s accidental, in the octave nearest the one before'], ['0', 'A rest'], ['Enter', 'Tie the note just written to a new one of the same pitch'], ['Shift+A to G', 'Add that note above, to make a chord'], ['Shift+2 to 8', 'Add a 2nd to an octave above'], ['Backspace', 'Back over the last note'], ['Click the staff', 'A note at that pitch (in note input)']]],
+			['Writing notes', [['N', 'Note input on or off (Esc ends it)'], ['I, Ctrl+Shift+I', 'Re-input: new pitches for the notes from the selection on, keeping the rhythm'], ['Alt+Shift+1, Alt+Shift+2', 'The first voice, or a second voice (stems down) on the same staff'], ['Ctrl+Alt+1 to 4', 'A voice by number: on a grand staff 1 and 2 are the treble staff, 3 and 4 the bass. Chosen before N, writing starts at the note chosen, in that voice'], ['1 2 3 4 5 6', 'Length: demisemiquaver, semiquaver, quaver, crotchet, minim, semibreve'], ['.', 'Dot (after the length; a new length starts without it)'], ['A to G', 'A note: the key\'s accidental, in the octave nearest the one before'], ['0', 'A rest of the length chosen, kept as written; out of note input, the note chosen becomes a rest'], ['Enter', 'Tie the note just written to a new one of the same pitch'], ['Shift+A to G', 'Add that note above, to make a chord'], ['Shift+2 to 8', 'Add a 2nd to an octave above'], ['Backspace', 'Back over the last note'], ['Click the staff', 'A note at that pitch (in note input); on a grand staff, in that staff\'s voice'], ['Shift+click the staff', 'Add that pitch to the chord there']]],
 			['Changing notes', [['↑ ↓', 'Up or down a semitone'], ['Shift+↑ ↓', 'Up or down a step of the key'], ['Ctrl+↑ ↓', 'Up or down an octave'], ['7 8 9', 'Natural, sharp, flat'], ['Shift+Enter', 'Respell (C♯ and D♭)'], ['Alt+↑ ↓', 'Up or down a string, in TAB'], ['1 to 6 and .', 'With a note chosen: its length'], ['Delete', 'Notes become rests'], ['Alt+Shift+3, 5, 6', 'Make a triplet (or 5 or 6 in the space of 4) from the note']]],
-			['Marks', [['Alt+1 2 3 4', 'Accent, staccato, tenuto, pause'], ['S', 'Slur over the selection, or to the next note: a hammer-on or pull-off'], ['/', 'Slide into the next note'], ['X', 'Ghost note'], ['O', 'Harmonic'], ['T, P', 'Thumb, pop'], ['H, Shift+H', 'Crescendo, diminuendo over the selection'], ['Ctrl+K', 'Chord symbol (Space for the next note)'], ['Ctrl+L', 'Text under the note (Tab for the next)'], ['Ctrl+E', 'Dynamic'], ['Ctrl+Shift+E', 'Words above the staff: rit., sim.'], ['Ctrl+Shift+F', 'Fingering (Space for the next note)'], ['Double click', 'Change a chord symbol, words or text']]],
+			['Marks', [['Alt+1 2 3 4', 'Accent, staccato, tenuto, pause'], ['S', 'Slur over the selection, or to the next note: a hammer-on or pull-off'], ['/', 'Slide into the next note'], ['X', 'Ghost note'], ['O', 'Harmonic'], ['T, P', 'Thumb, pop'], ['H, Shift+H', 'Crescendo, diminuendo over the selection'], ['Ctrl+K', 'Chord symbol (Space for the next note)'], ['Ctrl+L', 'Text under the note (Tab for the next)'], ['Ctrl+E', 'Dynamic'], ['Ctrl+Shift+E', 'Words above the staff: rit., sim.'], ['Ctrl+Shift+F', 'Fingering (Space for the next note)'], ['Ctrl+Alt+K', 'Check a partimento realisation (Partimento tab)'], ['Ctrl+Alt+F', 'Figured bass: 6, 6/4, 7, ♯ (Space for the next note; a comma shares a held note)'], ['Double click', 'Change a chord symbol, words or text']]],
 			['Selecting and moving', [['Click', 'A note; the empty part of a bar chooses the bar'], ['Shift+click, Shift+← →', 'More'], ['← →', 'The next or previous note'], ['Ctrl+← →', 'The next or previous bar'], ['Ctrl+A', 'Everything'], ['Ctrl+C, X, V', 'Copy, cut, paste'], ['R', 'Repeat the selection after itself']]],
 			['Bars and layout', [['Ctrl+B', 'Add a bar at the end'], ['Ctrl+Shift+B', 'Insert a bar before the selection'], ['Ctrl+Delete', 'Delete the chosen bars'], ['Ctrl+Enter', 'Start a new line after the chosen bar'], ['Ctrl+Shift+Enter', 'Start a new page after it']]],
 			['Touch (iPad)', [['Tap', 'A note; in note input, the staff writes a note at that pitch'], ['Pencil tap', 'Writes a note, note input or not'], ['Hold', 'A note and its inspector'], ['Double tap', 'Above a note: its chord symbol; below: its text'], ['Pinch', 'Zoom'], ['Range', 'On the dock\'s More row: taps add to the selection']]],
@@ -1040,8 +1430,8 @@
 	try { if (saved) { restored = NM.check(saved.score); } } catch (e) { restored = null; }
 	if (restored) {
 		// the dirty flag as it was left: a score with changes the file doesn't have still says so
-		NE.load(restored, { name: saved.name || null, handle: null }, saved.dirty == null ? !saved.name : !!saved.dirty);
-		NIO.handleFor(restored.id).then(function (h) { if (h && NE.score.id === restored.id) { NE.file.handle = h; } });
+		NE.load(restored, saved.cloud ? { name: saved.name, handle: null, cloud: true, etag: saved.cloud.etag } : { name: saved.name || null, handle: null }, saved.dirty == null ? !saved.name : !!saved.dirty);
+		if (!saved.cloud) { NIO.handleFor(restored.id).then(function (h) { if (h && NE.score.id === restored.id) { NE.file.handle = h; } }); }
 		if (NE.dirty && saved.name) { NE.say('Your changes to ' + saved.name + ' were kept in the browser. Ctrl+S saves them to the file.'); }
 		else { NE.say(isTouch() ? 'Tap N on the dock for note input, then tap the note names.' : 'Press N for note input, then type the note names. ? lists every shortcut.'); }
 	} else {
@@ -1085,8 +1475,8 @@
 			if ($('dialog').open || ui.entry) { return; }
 			if (!NE.input && !NE.reinput) { NE.startInput(); }
 			var bi = Math.min(NE.caret.bi, NE.score.bars.length - 1), key = NM.keyAt(NE.score, bi);
-			var ps = notes.filter(function (m, k) { return notes.indexOf(m) === k; }).map(function (m) { return NM.fromMidi(m + (ui.midiSounding ? 12 : 0), key); });
-			NE.writePitches(ps.slice(0, 4), 'Note');
+			var ps = notes.filter(function (m, k) { return notes.indexOf(m) === k; }).map(function (m) { return NM.fromMidi(m + (ui.midiSounding && !isGrand() ? 12 : 0), key); });
+			NE.writePitches(ps.slice(0, isGrand() ? 10 : 4), 'Note');
 		}, 40);
 	}
 	/* Hosted on leithbass.space (the members plugin serves it at /notate/ and says so): the name in the

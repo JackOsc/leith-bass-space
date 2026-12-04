@@ -43,8 +43,9 @@
 		var nt = NM.toNotation(score, { places: true });
 		var spec = {
 			notes: nt.src, clef: score.setup.clef, key: score.setup.key, time: score.setup.time,
-			changes: nt.changes, pickup: nt.pickup, fingers: nt.fingers, above: nt.above, stringNums: nt.stringNums,
+			changes: nt.changes, pickup: nt.pickup, fingers: nt.fingers, above: nt.above, stringNums: nt.stringNums, figures: nt.figures,
 			voice2: nt.voice2, voice2Bars: nt.voice2Bars, barOffset: nt.pickup ? -1 : 0,
+			voices: nt.voices,
 			tab: !!score.view.tab && score.setup.clef === 'bass', strings: score.setup.strings,
 			names: !!score.view.names, counts: !!score.view.counts,
 			width: W * 0.64, scale: 1, stretch: true, plain: true, justifyLast: 0.6,
@@ -52,6 +53,7 @@
 			barNumbers: score.view.barNumbers !== false, spacing: score.view.spacing || 1,
 			tempo: score.meta.tempo || null, style: score.meta.style || '', title: score.meta.title, maxFret: 17, paper: '#FFFFFF'
 		};
+		if (score.view.options && root.NPT) { spec.under = root.NPT.optionsUnder(score); } // the partimento's options under each note
 		var r = RDStave.render(spec);
 		return { r: r, map: nt.map, src: nt.src, u: u, W: r.width, contentW: contentW, spec: spec, nt: nt };
 	}

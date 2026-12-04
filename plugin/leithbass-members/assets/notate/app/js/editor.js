@@ -93,7 +93,7 @@
 		if (E.sel.type === 'item') { for (var n = idx(E.sel.a); n <= idx(E.sel.b); n++) { var r = ref(n); if (r) { out.push(r); } } }
 		else {
 			for (var b = E.sel.a; b <= E.sel.b; b++) {
-				[1, 2].forEach(function (v) { (NM.itemsOf(E.score.bars[b], v) || []).forEach(function (it, ii) { out.push({ bi: b, ii: ii, v: v }); }); });
+				NM.voicesOf(E.score).forEach(function (v) { (NM.itemsOf(E.score.bars[b], v) || []).forEach(function (it, ii) { out.push({ bi: b, ii: ii, v: v }); }); });
 			}
 		}
 		return out;
@@ -149,6 +149,9 @@
 	E.startInput = function (voice) {
 		E.reinput = false;
 		E.input = true;
+		// a voice chosen beforehand (Ctrl+Alt+1 to 4) wins: write in it from the note chosen (a realisation over a given bass)
+		if (!voice && E.voicePick) { voice = E.voicePick; }
+		E.voicePick = null;
 		if (voice) { E.voice = voice; }
 		else if (E.sel && E.sel.type === 'item') { E.voice = E.sel.a.v || 1; }
 		var v = E.voice;
@@ -169,10 +172,22 @@
 		if (was) { emit('mode'); }
 	};
 	E.toggleInput = function () { if (E.input) { E.stopInput(); } else { E.startInput(); } };
-	/* The second voice (stems down) for note input, or back to the first. */
+	/* The voice for note input: 1 or 2 (stems down) on a staff; on a grand staff 1 and 2 on the
+	   treble staff, 3 and 4 on the bass. */
+	/* A partimento on the grand staff is in four parts: voice 1 the soprano, 2 the alto, 3 the
+	   tenor, 4 the bass. Elsewhere the voices go by number. */
+	E.PART = { 1: 'soprano', 2: 'alto', 3: 'tenor', 4: 'bass' };
+	E.partNames = function () { return E.score.setup.clef === 'grand' && !!E.score.partimento; };
+	E.voiceWords = function (v) {
+		if (E.partNames()) { return 'the ' + E.PART[v] + ' (voice ' + v + ', ' + (v >= 3 ? 'bass' : 'treble') + ' staff)'; }
+		if (E.score.setup.clef === 'grand') { return 'voice ' + v + ' (' + (v >= 3 ? 'bass' : 'treble') + ' staff' + (v === 2 || v === 4 ? ', stems down' : '') + ')'; }
+		return v === 2 ? 'the second voice (stems down)' : 'the first voice';
+	};
 	E.setVoice = function (v) {
+		if (NM.voicesOf(E.score).indexOf(v) < 0) { E.say('Voices 3 and 4 are the grand staff\'s bass staff (Instrument, key, time: Clef)'); return; }
 		E.voice = v;
-		if (E.input) { E.last = null; emit('mode'); E.say(v === 2 ? 'Writing the second voice (stems down). Alt+1 goes back to the first.' : 'Writing the first voice'); }
+		if (!E.input) { E.voicePick = v; E.say((E.partNames() ? 'The ' + E.PART[v] + ' (voice ' + v + ')' : 'Voice ' + v) + ': click the note where it starts and press N'); return; }
+		if (E.input) { E.last = null; emit('mode'); E.say('Writing ' + E.voiceWords(v) + (v === 4 && E.score.partimento && E.score.partimento.given !== 'melody' ? ': this is the given bass, and writing here changes it' : '')); }
 		else if (E.sel && E.sel.type === 'item') { E.startInput(v); }
 		else { emit('mode'); }
 	};
@@ -189,10 +204,12 @@
 		if (a.bi >= E.score.bars.length) { a = { bi: E.score.bars.length - 1, tick: NM.barLen(E.score, E.score.bars.length - 1) }; }
 		return a;
 	}
-	/* The pitch nearest which a typed letter lands: the note before the caret, in this voice or the other. */
+	/* The pitch nearest which a typed letter lands: the note before the caret, in this voice or the
+	   other on the same staff; with nothing before on a grand staff, near the middle of the voice's range. */
 	function prevPitch(bi, tick, v) {
-		var best = null;
-		[v, v === 2 ? 1 : 2].some(function (vv) {
+		// on a grand staff the tenor (3) does not take its bearings from the bass (4) below it
+		var grand = E.score.setup.clef === 'grand', partner = grand ? { 1: 2, 2: 1, 3: null, 4: 3 }[v] : { 1: 2, 2: 1, 3: 4, 4: 3 }[v], best = null;
+		[v, partner].filter(Boolean).some(function (vv) {
 			NM.flat(E.score, vv).forEach(function (e) {
 				if (e.item.k !== 'n') { return; }
 				var t = NM.startOf(E.score, e.bi, e.ii, vv);
@@ -200,13 +217,16 @@
 			});
 			return !!best;
 		});
-		return best;
+		return best || (grand ? { 1: null, 2: 'G4', 3: 'G3', 4: 'D3' }[v] : null);
 	}
 	function setup() { return E.score.setup; }
+	/* How many notes a chord can have: four on a bass, ten on a piano. */
+	function chordMax() { return E.score.setup.clef === 'grand' ? 10 : 4; }
 	/* A pitch typed or played, checked against the neck: a note too high or low is moved an octave, and said so. */
 	function placeable(p) {
 		var su = setup(), q = NM.clampRange(p, su.clef, su.strings, su.frets);
-		if (q !== p) { E.say(RDM.pretty(p, true) + ' is ' + (RDM.midi(q) < RDM.midi(p) ? 'above the top fret' : 'below the lowest string') + ' (' + su.strings + ' strings, ' + su.frets + ' frets): written an octave ' + (RDM.midi(q) < RDM.midi(p) ? 'lower' : 'higher')); }
+		if (q !== p && su.clef === 'grand') { E.say(RDM.pretty(p, true) + ' is beyond the piano\'s keys (A0 to C8): written an octave ' + (RDM.midi(q) < RDM.midi(p) ? 'lower' : 'higher')); }
+		else if (q !== p) { E.say(RDM.pretty(p, true) + ' is ' + (RDM.midi(q) < RDM.midi(p) ? 'above the top fret' : 'below the lowest string') + ' (' + su.strings + ' strings, ' + su.frets + ' frets): written an octave ' + (RDM.midi(q) < RDM.midi(p) ? 'lower' : 'higher')); }
 		return q;
 	}
 
@@ -291,21 +311,37 @@
 					p = NM.pitchForLetter(L, top, key, su.clef, su.strings, su.frets);
 					while (RDM.midi(p) <= RDM.midi(top)) { p = RDM.transpose(p, 'P8'); }
 				}
-				if (!NM.inRange(p, su.clef, su.strings, su.frets)) { E.say(RDM.pretty(p, true) + ' is beyond the neck: not added'); return; }
-				if (it.p.indexOf(p) < 0 && it.p.length < 4) { it.p.push(p); it.p.sort(function (a, b) { return RDM.step(a) - RDM.step(b); }); }
+				if (!NM.inRange(p, su.clef, su.strings, su.frets)) { E.say(RDM.pretty(p, true) + (su.clef === 'grand' ? ' is beyond the piano\'s keys' : ' is beyond the neck') + ': not added'); return; }
+				if (it.p.indexOf(p) < 0 && it.p.length < chordMax()) { it.p.push(p); it.p.sort(function (a, b) { return RDM.step(a) - RDM.step(b); }); }
 			});
 		}, 'Chord');
 	};
-	E.rest = function () {
-		if (E.input) { E.write({ k: 'r' }, 'Rest'); return; }
-		var t = E.targets(); if (!t.length) { return; }
-		clearRefs(t, 'Rest');
+	/* Add a pitch to a note (a click with Shift on the staff, or a tap with Chord on): the chord
+	   at that place in that voice. A rest there becomes the note. */
+	E.addPitchAt = function (r, p) {
+		var it = item(r); if (!it) { return; }
+		var su = setup();
+		if (!NM.inRange(p, su.clef, su.strings, su.frets)) { E.say(RDM.pretty(p, true) + (su.clef === 'grand' ? ' is beyond the piano\'s keys' : ' is beyond the neck') + ': not added'); return; }
+		if (it.k !== 'n') { var keep = E.caret; E.caret = { bi: r.bi, tick: NM.startOf(E.score, r.bi, r.ii, r.v) }; E.voice = r.v; E.write({ k: 'n', p: [p], d: it.d, dots: it.dots }, 'Note'); if (!E.input) { E.caret = keep; } return; }
+		if (it.p.indexOf(p) >= 0) { E.say(RDM.pretty(p, true) + ' is in the chord already'); return; }
+		if (it.p.length >= chordMax()) { E.say('A chord has ' + chordMax() + ' notes at most here'); return; }
+		E.edit(function () { it.p.push(p); it.p.sort(function (a, b) { return RDM.step(a) - RDM.step(b); }); delete it.pos; }, 'Chord');
+		E.last = r; emit('caret');
 	};
-	function clearRefs(t, label) {
+	/* 0: in note input, a rest of the length chosen, kept as written. Otherwise the notes chosen
+	   become rests of their own lengths (kept, so two crotchet rests stay two). */
+	E.rest = function () {
+		if (E.input) { E.write({ k: 'r', kept: true }, 'Rest'); return; }
+		var t = E.targets();
+		if (!t.length) { E.say('Choose a note to make a rest, or press N for note input and then 0'); return; }
+		if (t.every(function (r) { return item(r) && item(r).k === 'r'; })) { E.say('A rest already: press 1 to 6 for its length, or N to write from here'); return; }
+		clearRefs(t, 'Rest', true);
+	};
+	function clearRefs(t, label, keep) {
 		var first = t[0], tick = NM.startOf(E.score, first.bi, first.ii, first.v);
 		E.edit(function () {
 			// back to front, so earlier places stay put
-			t.slice().reverse().forEach(function (r) { if (item(r) && item(r).k !== 'r') { NM.clear(E.score, r.bi, r.ii, r.v); } });
+			t.slice().reverse().forEach(function (r) { if (item(r) && item(r).k !== 'r') { NM.clear(E.score, r.bi, r.ii, r.v, keep); } });
 		}, label || 'Delete');
 		var r0 = refAt(first.bi, tick, first.v) || refAt(first.bi, tick, 1);
 		E.sel = r0 ? { type: 'item', a: r0, b: r0, anchor: r0 } : null; emit('selection');
@@ -324,13 +360,20 @@
 			return;
 		}
 		if (!E.sel) { return; }
-		if (E.sel.type === 'bars') { E.edit(function () { for (var b = E.sel.a; b <= E.sel.b; b++) { E.score.bars[b].items = NM.emptyItems(); delete E.score.bars[b].v2; NM.tidyBar(E.score, b); } }, 'Clear bars'); return; }
+		if (E.sel.type === 'bars') { E.edit(function () { for (var b = E.sel.a; b <= E.sel.b; b++) { E.score.bars[b].items = NM.emptyItems(); delete E.score.bars[b].v2; delete E.score.bars[b].v3; delete E.score.bars[b].v4; NM.tidyBar(E.score, b); } }, 'Clear bars'); return; }
 		clearRefs(E.targets(), 'Delete');
 	};
 
 	/* Duration keys: in note input they choose the next note's length; with a selection they change it. */
 	E.setDur = function (d) {
 		E.dur = d;
+		// a new length starts undotted: 3 . 0 then 2 B is a dotted quaver rest and a semiquaver
+		if (E.input || E.reinput || !E.sel || E.sel.type !== 'item') { E.dots = 0; }
+		// one empty bar chosen: its rest is what gets the length (a rest of that length on beat one)
+		if (!E.input && !E.reinput && E.sel && E.sel.type === 'bars' && E.sel.a === E.sel.b) {
+			var l = NM.itemsOf(E.score.bars[E.sel.a], 1);
+			if (l && l.length === 1 && l[0].full) { var r = { bi: E.sel.a, ii: 0, v: 1 }; E.sel = { type: 'item', a: r, b: r, anchor: r }; }
+		}
 		if (E.input || E.reinput || !E.sel || E.sel.type !== 'item') { emit('keypad'); return; }
 		emit('keypad');
 		changeLengths(d, null);
@@ -349,7 +392,6 @@
 			keep.forEach(function (k, n) {
 				var at = NM.itemAt(E.score, k.bi, k.tick, k.v); if (!at || at.start !== k.tick) { return; }
 				var it = at.item, dd = dots == null ? (it.full ? 0 : it.dots) : dots;
-				if (it.full && it.k === 'r') { return; }
 				var res = NM.setDuration(E.score, k.bi, at.i, d, dd, k.v);
 				if (n === 0 && res) { r0 = { bi: res.bar, ii: res.ii, v: k.v }; }
 			});
@@ -458,10 +500,19 @@
 	};
 
 	/* Text on one item: a chord symbol, a dynamic, text under the note, words above, a finger. */
-	var TEXT_LABEL = { sym: 'Chord symbol', dyn: 'Dynamic', text: 'Text', above: 'Words above', finger: 'Fingering' };
+	var TEXT_LABEL = { sym: 'Chord symbol', dyn: 'Dynamic', text: 'Text', above: 'Words above', finger: 'Fingering', fig: 'Figures' };
 	E.setText = function (r, field, value) {
 		var it = item(r); if (!it) { return; }
 		value = String(value || '').trim();
+		if (field === 'fig') {
+			// figured bass: '6', '6/4', '#', '7'; '6/4, 5/3' shares a held note between them
+			if (it.k !== 'n') { E.say('Figures go on a note'); return false; }
+			var figs = NM.parseFigs(value, NM.ticksOf(it, NM.barLen(E.score, r.bi)));
+			if (figs === null) { E.say('Figures are written 6, 6/4, 7, 6/5, 4/2, ♯, ♭7; a comma between two shares the note'); return false; }
+			if (NM.figsText(it.figs) === NM.figsText(figs)) { return true; }
+			E.edit(function () { if (figs.length) { it.figs = figs; } else { delete it.figs; } }, 'Figures');
+			return true;
+		}
 		if (field === 'dyn' && value && !/^[pmf]{1,3}$/.test(value)) { E.say('A dynamic is made of p, m and f: pp, mp, mf, f, ff'); return false; }
 		if (field === 'finger' && value && !/^[0-4T]$/.test(value)) { E.say('A finger is 1, 2, 3 or 4 (0 for an open string, T for the thumb)'); return false; }
 		if ((it[field] || '') === value) { return true; }
@@ -540,10 +591,10 @@
 			var b0 = s.bars[0], old = b0.len || 0;
 			if (!old && !ticks) { return false; }
 			if (!old) { s.bars.unshift(NM.emptyBar()); s.bars[0].len = ticks; NM.tidyBar(s, 0); if (s.bars[1].brk) { delete s.bars[1].brk; } return true; }
-			var empty = b0.items.every(function (it) { return it.k === 'r'; }) && !b0.v2;
+			var empty = b0.items.every(function (it) { return it.k === 'r'; }) && !b0.v2 && !b0.v3 && !b0.v4;
 			if (!ticks && empty) { s.bars.shift(); delete s.bars[0].brk; return true; }
 			var want = ticks || full;
-			[1, 2].forEach(function (v) {
+			NM.voicesOf(s).forEach(function (v) {
 				var list = NM.itemsOf(b0, v); if (!list) { return; }
 				if (want > old) { list.unshift({ k: 'r', _span: want - old }); }
 				else {
@@ -555,11 +606,11 @@
 						else { out.push(it); }
 						t = e;
 					});
-					if (v === 2) { b0.v2 = out; } else { b0.items = out; }
+					NM.setItems(b0, v, out);
 				}
 			});
 			if (ticks) { b0.len = ticks; } else { delete b0.len; }
-			NM.tidyBar(s, 0); NM.tidyBar(s, 0, 2);
+			NM.voicesOf(s).forEach(function (v) { NM.tidyBar(s, 0, v); });
 			return true;
 		}, 'Pickup');
 		if (ok) { E.say(ticks ? 'The first bar is a pickup of ' + (ticks % 480 ? (ticks / 240) + ' quavers' : (ticks / 480) + (ticks === 480 ? ' beat' : ' beats')) : 'No pickup'); }
@@ -649,14 +700,38 @@
 		var s = E.score, newTime = su.time && su.time !== s.setup.time, moved = null;
 		var ok = E.edit(function () {
 			var t = su.time; var rest = NM.clone(su); delete rest.time;
+			var was = s.setup.clef;
 			Object.assign(s.setup, rest);
 			if (s.setup.clef !== 'bass') { s.view.tab = false; }
+			if (was !== 'grand' && s.setup.clef === 'grand' && was === 'bass') { moved = moveVoices(s, [[1, 3], [2, 4]]); }
+			else if (was === 'grand' && s.setup.clef !== 'grand') { moved = moveVoices(s, [[3, 1], [4, 2]]); }
 			if (newTime) { moved = NM.rebar(s, 0, { time: t }); }
 			return true;
 		}, 'Setup');
 		if (ok && newTime) { sayMoved(moved, 'Rebarred in ' + su.time); }
+		else if (ok && moved) { E.say(moved); }
+		if (ok && NM.voicesOf(s).indexOf(E.voice) < 0) { E.voice = 1; }
 		return ok;
 	};
+	/* Bass clef to the grand staff: the bass line goes to the bass staff (voices 1 and 2 become 3 and
+	   4). Back from the grand staff: the bass staff becomes the one staff, if the treble staff is
+	   empty; otherwise the treble staff stays and the bass staff is kept, not drawn, until the grand
+	   staff comes back. */
+	function moveVoices(s, pairs) {
+		var toGrand = pairs[0][0] === 1;
+		var dest = pairs.map(function (p) { return p[1]; });
+		var busy = s.bars.some(function (b) { return dest.some(function (v) { var l = NM.itemsOf(b, v); return l && l.some(function (it) { return it.k !== 'r'; }); }); });
+		if (busy) { return toGrand ? null : 'The treble staff is now the staff; the bass staff\'s notes are kept for the grand staff, not drawn'; }
+		s.bars.forEach(function (b, bi) {
+			pairs.forEach(function (p) {
+				var from = NM.itemsOf(b, p[0]);
+				if (p[1] === 1) { b.items = from || NM.emptyItems(); } else if (from) { b['v' + p[1]] = from; } else { delete b['v' + p[1]]; }
+				if (p[0] === 1) { b.items = NM.emptyItems(); } else { delete b['v' + p[0]]; }
+			});
+			NM.voicesOf(s).forEach(function (v) { NM.tidyBar(s, bi, v); });
+		});
+		return toGrand ? 'The bass line is on the bass staff; voices 1 and 2 are the treble staff' : 'The bass staff is now the staff';
+	}
 
 	root.NE = E;
 })(typeof window !== 'undefined' ? window : this);

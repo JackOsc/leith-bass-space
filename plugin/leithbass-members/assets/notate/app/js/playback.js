@@ -1,7 +1,9 @@
 /* Leith Bass Space NOTATE · playing it back.
 
-   A plain synthesised bass, an octave below the written note as a bass sounds, with an optional
-   click and count in. It is there to check a copy against the book by ear, not to perform it.
+   A plain synthesised bass, an octave below the written note as a bass sounds, or on a grand
+   staff a synthesised piano, as written; with an optional click and count in. It is there to
+   check a copy (or a realisation) by ear, not to perform it. NP.sound chooses: null follows the
+   clef (piano on a grand staff, bass otherwise), 'bass' or 'piano' keeps to one.
 
    NP.schedule works out every sound in seconds and has no sound of its own, so Node can check
    it; NP.play hands that schedule to the browser's audio. Bars are played in play order:
@@ -86,6 +88,33 @@
 		o1.connect(f); var g2 = ac.createGain(); g2.gain.value = 0.9; o2.connect(g2); g2.connect(f); f.connect(g); g.connect(out);
 		o1.start(t); o2.start(t); o1.stop(t + len + 0.1); o2.stop(t + len + 0.1);
 	}
+	/* A piano note: a hammer's bright attack, two strings a hair apart, upper partials that die
+	   sooner than the fundamental, a long fall in the bass and a short one at the top, and the
+	   damper when the note ends. */
+	function piano(ac, out, t, dur, midi, vel) {
+		var f0 = hz(midi), g = ac.createGain(), lp = ac.createBiquadFilter();
+		var hold = Math.max(0.6, 4.2 - (midi - 36) * 0.055); // how long the string rings, low to high
+		var peak = 0.16 * vel * (midi < 48 ? 1.1 : midi > 84 ? 0.8 : 1), end = t + dur, stop = end + 0.25;
+		lp.type = 'lowpass'; lp.Q.value = 0.7;
+		lp.frequency.setValueAtTime(Math.min(12000, f0 * 14 * vel), t);
+		lp.frequency.exponentialRampToValueAtTime(Math.min(9000, Math.max(f0 * 3, 400)), t + Math.min(dur, 0.6) + 0.01);
+		g.gain.setValueAtTime(0.0001, t);
+		g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+		g.gain.exponentialRampToValueAtTime(peak * 0.45, t + 0.12);
+		g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * 0.45 * Math.exp(-dur / hold)), Math.max(t + 0.13, end));
+		g.gain.setTargetAtTime(0.0001, Math.max(t + 0.13, end), 0.06); // the damper
+		lp.connect(g); g.connect(out);
+		[[1, 1, 0], [1, 1, 2.2], [2, 0.42, 0], [3, 0.2, 0], [4, 0.09, 0]].forEach(function (pt) {
+			var o = ac.createOscillator(), pg = ac.createGain(), n = pt[0];
+			o.type = n === 1 ? 'triangle' : 'sine';
+			o.frequency.value = f0 * n * (1 + 0.0004 * n * n) * Math.pow(2, pt[2] / 1200); // a little stretch, and the second string
+			pg.gain.setValueAtTime(pt[1] / (pt[2] ? 2 : 1), t);
+			if (n > 1) { pg.gain.exponentialRampToValueAtTime(pt[1] * 0.05, t + Math.min(hold / n, dur + 0.2)); } // upper partials go first
+			o.connect(pg); pg.connect(lp); o.start(t); o.stop(stop);
+		});
+	}
+	/* The sound a score plays in. */
+	P.soundOf = function (score) { return P.sound || (score && score.setup && score.setup.clef === 'grand' ? 'piano' : 'bass'); };
 	function tick(ac, out, t, strong) {
 		var o = ac.createOscillator(), g = ac.createGain();
 		o.type = 'square'; o.frequency.value = strong ? 1760 : 1320;
@@ -98,9 +127,15 @@
 		P.stop();
 		var ac = ctx(); if (!ac) { return false; }
 		var sc = P.schedule(score, { from: fromIndex, countIn: P.countIn, click: P.click, tempo: P.tempo, swing: P.swing, repeats: P.repeats });
-		var out = ac.createGain(); out.gain.value = 0.9; out.connect(ac.destination);
+		var sound = P.soundOf(score);
+		var out = ac.createGain(); out.gain.value = 0.9;
+		if (sound === 'piano' && ac.createDynamicsCompressor) {
+			// many notes at once: a gentle limiter keeps a full chord from clipping
+			var lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 8; lim.ratio.value = 6; lim.attack.value = 0.003; lim.release.value = 0.2;
+			out.connect(lim); lim.connect(ac.destination);
+		} else { out.connect(ac.destination); }
 		var base = ac.currentTime + 0.12;
-		sc.notes.forEach(function (n) { pluck(ac, out, base + n.at, n.dur, n.midi, n.vel, n.ghost); });
+		sc.notes.forEach(function (n) { if (sound === 'piano') { piano(ac, out, base + n.at, n.dur, n.midi, n.vel); } else { pluck(ac, out, base + n.at, n.dur, n.midi, n.vel, n.ghost); } });
 		sc.clicks.forEach(function (c) { tick(ac, out, base + c.at, c.strong); });
 		P.playing = true; P.out = out;
 		function loop() {

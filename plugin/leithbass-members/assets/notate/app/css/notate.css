@@ -89,6 +89,10 @@ body > *, .nt-main > * { min-width: 0; }
 .nt-inspector .btns button { min-width: 40px; min-height: 34px; background: var(--raised); border: 1px solid var(--rule); border-radius: 5px; cursor: pointer; padding: 4px 8px; }
 .nt-inspector .btns button:hover { border-color: var(--action); }
 .nt-inspector .btns button[aria-pressed="true"] { border-color: var(--action); box-shadow: inset 0 -3px 0 var(--action); }
+/* The pitch row: all eight on one line on the desktop (a grid, so they share the width). */
+.nt-inspector .btns.pitch { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.nt-inspector .btns.pitch button { min-width: 0; padding: 4px 0; }
+html.touch .nt-inspector .btns.pitch { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .nt-inspector hr { border: 0; border-top: 1px solid var(--rule); margin: 16px 0; }
 
 /* ---------- the keypad (Sibelius has one; here it sits at the top of the side panel) ---------- */
@@ -156,6 +160,9 @@ dialog textarea { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; min-
    two, and takes notes from a tap or the Apple Pencil. */
 .nt-side-head { display: none; }
 .nt-dock { display: none; }
+/* The drawer's dimmer is for the touch layout only. Left in the desktop grid, it took the
+   inspector's column and pushed the inspector down under the score. */
+.nt-scrim { display: none; }
 html.touch body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html.touch .nt-top { padding-top: env(safe-area-inset-top); min-height: calc(48px + env(safe-area-inset-top)); }
 html.touch .nt-tabs { overflow-x: auto; scrollbar-width: none; }
@@ -210,3 +217,31 @@ html.touch dialog input, html.touch dialog select, html.touch dialog textarea { 
 	.nt-page:last-child { page-break-after: auto; break-after: auto; }
 	.nt-overlay, #nt-sel-style { display: none !important; }
 }
+
+/* Partimento: the key's chords, the checker's marks, the collection. */
+.nt-px-chords { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+.nt-px-chords th { text-align: left; font-family: 'Oswald', sans-serif; font-weight: 600; width: 3.2em; padding: 3px 0; }
+.nt-px-chords td { padding: 3px 4px; }
+.nt-px-chords td.q { color: var(--muted, #8a847b); text-align: right; }
+.nt-px-chords tr + tr { border-top: 1px solid var(--rule, rgba(255,255,255,.08)); }
+.nt-px-verdict { font-weight: 700; margin: 8px 0 6px; }
+.nt-px-verdict.fault { color: #E0604F; }
+.nt-px-verdict.weak { color: #E08A4A; }
+.nt-px-verdict.ok { color: #5BAE76; }
+.nt-px-marks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; max-height: 40vh; overflow-y: auto; }
+.nt-inspector .nt-px-mark { text-align: left; font-size: 12.5px; line-height: 1.35; padding: 6px 8px; border: 1px solid var(--rule, rgba(255,255,255,.12)); border-left: 3px solid transparent; min-height: 0; background: transparent; color: inherit; font-weight: 400; }
+.nt-inspector .nt-px-mark:hover { background: rgba(255,255,255,.06); }
+.nt-px-mark b { font-weight: 700; margin-right: 2px; }
+.nt-inspector .nt-px-mark.fault { border-left-color: #C0392B; }
+.nt-inspector .nt-px-mark.weak { border-left-color: #A84912; }
+.nt-inspector .nt-px-mark.tip { border-left-color: #3B6EA8; }
+.nt-px-list { max-height: 60vh; overflow-y: auto; }
+.nt-px-h { font-family: 'Oswald', sans-serif; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; margin: 14px 0 6px; }
+.nt-px-ex { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 4px; min-height: 44px; }
+.nt-px-ex span { font-size: 12px; opacity: .75; }
+.nt-px-row { display: flex; gap: 4px; align-items: stretch; }
+.nt-px-row .nt-px-ex { flex: 1; }
+
+/* Help: the partimento guide */
+ol.nt-guide, ul.nt-guide { margin: 4px 0 12px; padding-left: 22px; }
+ol.nt-guide li, ul.nt-guide li { margin: 0 0 7px; line-height: 1.45; }

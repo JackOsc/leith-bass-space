@@ -50,7 +50,7 @@
  * The main part is the only part, or the bass part of a grand staff.
  * NOTATE patches (see app/vendor/read/PATCHES.md): spec.spacing, spec.breaks, spec.justifyLast,
  * spec.barNumbers, spec.barOffset, spec.paper,
- * spec.pickup, spec.changes, spec.fingers, spec.stringNums, spec.above, spec.voice2, spec.voice2Bars, and systems[i].markup / top / bottom / barX.
+ * spec.pickup, spec.changes, spec.fingers, spec.stringNums, spec.above, spec.voice2, spec.voice2Bars, spec.voices, spec.figures, spec.under, and systems[i].markup / top / bottom / barX.
  *
  * Each of result.notes is {i, x, y, sys, bar, t, beats, rest, pitches, string, fret}
  * in drawing units; result.scale turns them into CSS pixels at spec.width.
@@ -89,6 +89,7 @@
 	var BEAMABLE = { '8': 1, '16': 2, '32': 3 };
 	var FLAG = { '8': '8th', '16': '16th', '32': '16th' };
 	var REST = { w: 'restWhole', h: 'restHalf', q: 'restQuarter', '8': 'rest8th', '16': 'rest16th', '32': 'rest16th' };
+	function figSigns(s) { return String(s).replace(/#/g, '\u266f').replace(/b/g, '\u266d').replace(/n/g, '\u266e'); } // NOTATE patch 13
 	function chordText(s) { // NOTATE patch 7
 		return String(s).replace(/(^|\/)([A-G])b/g, '$1$2\u266d').replace(/(^|\/)([A-G])#/g, '$1$2\u266f')
 			.replace(/b(?=\d)/g, '\u266d').replace(/#(?=\d)/g, '\u266f');
@@ -277,8 +278,17 @@
 		var parts = grand ? [{ clef: 'treble', src: spec.notes && spec.notes.treble }, { clef: 'bass', src: spec.notes && spec.notes.bass }]
 			: spec.voice2 ? [{ clef: clef, src: spec.notes, voice: 1 }, { clef: clef, src: spec.voice2, voice: 2, overlay: true }] // NOTATE patch 11
 			: [{ clef: clef, src: spec.notes }];
+		if (grand && spec.voices) { // NOTATE patch 12: a second voice on either staff of a grand staff
+			parts = [];
+			['treble', 'bass'].forEach(function (cl, s) {
+				var vv = spec.voices[cl] || {}, host = { clef: cl, src: vv.one, voice: vv.two ? 1 : 0, num: s ? 200000 : 0, silent: vv.oneSilent || [] };
+				parts.push(host);
+				if (vv.two) { parts.push({ clef: cl, src: vv.two, voice: 2, overlay: true, host: host, num: s ? 300000 : 100000, twoBars: vv.twoBars || [] }); }
+			});
+		}
 		parts.forEach(function (pt) { var r = prepare(pt.src, pt.clef, key, time, spec.beam, spec.changes, pt.voice); for (var k in r) { pt[k] = r[k]; } });
 		var main = parts[0].voice ? parts[0] : parts[parts.length - 1];
+		if (grand && spec.voices) { main = parts[0]; } // NOTATE patch 12
 		var nb = Math.max.apply(null, parts.map(function (p) { return p.bars.length; }));
 		parts.forEach(function (pt) {
 			while (pt.bars.length < nb) {
@@ -389,9 +399,14 @@
 			// stack them
 			var block = '', topOf = [], yy = 0;
 			staffInk.forEach(function (ink, k) {
-				if (k === 0) { yy = -Math.min.apply(null, staffInk.filter(function (q, j) { return j === 0 || parts[j].overlay; }).map(function (q) { return q.lo; })); topOf.push(yy); }
-				else if (parts[k].overlay) { yy = topOf[0]; topOf.push(yy); } // NOTATE patch 11
-				else { var prevBottom = topOf[k - 1] + staffInk[k - 1].staffHi; yy = Math.max(topOf[k - 1] + 4 * SP + 4.5 * SP, prevBottom - ink.lo + 1.4 * SP); topOf.push(yy); }
+				if (k === 0) { yy = -Math.min.apply(null, staffInk.filter(function (q, j) { return j === 0 || (parts[j].overlay && (parts[j].host || parts[0]) === parts[0]); }).map(function (q) { return q.lo; })); topOf.push(yy); } // NOTATE patch 12
+				else if (parts[k].overlay) { yy = topOf[parts.indexOf(parts[k].host || parts[0])]; topOf.push(yy); } // NOTATE patches 11 and 12
+				else { // NOTATE patch 12: under everything above, and clear of this staff's own second voice
+					var prevTop = topOf[parts.indexOf(parts[k - 1].host || parts[k - 1])];
+					var prevBottom = Math.max.apply(null, topOf.map(function (t, j) { return t + staffInk[j].staffHi; }));
+					var myLo = Math.min.apply(null, staffInk.filter(function (q, j) { return j === k || parts[j].host === parts[k]; }).map(function (q) { return q.lo; }));
+					yy = Math.max(prevTop + 4 * SP + 4.5 * SP, prevBottom - myLo + 1.4 * SP); topOf.push(yy);
+				}
 				block += '<g transform="translate(0 ' + r1(yy) + ')">' + ink.s + '</g>';
 			});
 			var firstTop = topOf[0], lastTop = topOf[topOf.length - 1];
@@ -410,7 +425,7 @@
 			var sysMarkup = '<g transform="translate(0 ' + r1(y0) + ')">' + block + '</g>'; // NOTATE patch 4
 			out += sysMarkup;
 			sysOut.push({ markup: sysMarkup, top: y0, bottom: y0 + bottom, barX: barX.map(function (b) { return { k: b.k, x0: b.x0, x1: b.x1 }; }),
-				i: si, x0: x + hw, x1: right, staves: parts.map(function (pt, k) { return { clef: pt.clef, top: y0 + topOf[k], mid: pt.mid }; }),
+				i: si, x0: x + hw, x1: right, staves: parts.map(function (pt, k) { return { clef: pt.clef, top: y0 + topOf[k], mid: pt.mid }; }).filter(function (st, k) { return !parts[k].overlay; }), // NOTATE patch 12
 				bars: barList.slice()
 			});
 			staffInk.forEach(function (q, j) { (q.notes || []).forEach(function (n) { n.y += y0 + topOf[j]; n.sys = si; notesOut.push(n); }); }); // NOTATE patch 11
@@ -448,7 +463,7 @@
 		/* ---------- one staff of one line ---------- */
 		function drawStaff(pt, barList, cols, barX, right, first, si, sysList, spec, tabStrings) {
 			var ink = new Ink(), notes = [];
-			var isMain = pt === main;
+			var isMain = pt === main || (grand && spec.voices && !pt.overlay); // NOTATE patch 12
 			var x = pad;
 			var midY = 2 * SP;
 			// the staff
@@ -519,12 +534,14 @@
 					return;
 				}
 				pt.bars[k].items.forEach(function (it) {
-					if (pt.overlay && spec.voice2Bars && spec.voice2Bars.indexOf(k) < 0) { return; } // NOTATE patch 11
+					var twoBars = pt.twoBars || spec.voice2Bars; // NOTATE patch 12
+					if (pt.overlay && twoBars && twoBars.indexOf(k) < 0) { return; } // NOTATE patch 11
 					drawItem(pt, it, ink, pt.bars[k], cols[k], barX);
 					if (pt.overlay && it.i >= 0) { // NOTATE patch 11: the second voice's notes, for picking
-						notes.push({ i: 100000 + it.i, x: it.x + HEAD / 2, y: it.heads ? stepY(pt, it.hi) : midY, bar: it.bar, t: it.gt, beats: it.beats, rest: !!it.rest, slash: !!it.slash, pitches: it.heads ? it.heads.map(function (h) { return h.p; }) : [], tie: !!it.tie,
+						notes.push({ i: numOf(pt, it), x: it.x + HEAD / 2, y: it.heads ? stepY(pt, it.hi) : midY, bar: it.bar, t: it.gt, beats: it.beats, rest: !!it.rest, slash: !!it.slash, pitches: it.heads ? it.heads.map(function (h) { return h.p; }) : [], tie: !!it.tie,
 							string: it.spots && it.spots[0] ? it.spots[0].s : null, fret: it.spots && it.spots[0] ? it.spots[0].f : null, voice: 2 });
 					}
+					if (it.rest && pt.silent && pt.silent.indexOf(k) >= 0) { return; } // NOTATE patch 12
 					if (it.i < 0) { return; }
 					var cxm = it.x + HEAD / 2;
 					if (it.sym) { syms.push({ x: it.x, s: chordText(it.sym) }); } // NOTATE patch 7
@@ -532,8 +549,8 @@
 					if (it.slap) { slaps.push({ x: it.x + HEAD / 2, s: it.slap }); }
 					if (isMain) {
 						var label = it.text != null ? it.text : spec.counts ? countOf(it, pt) : null;
-						if (label != null) { texts.push({ x: cxm, s: label, i: it.i }); }
-						if (spec.names && it.heads) { names.push({ x: cxm, s: it.heads.map(function (h) { return M.pretty(h.p); }).reverse().join('\n'), i: it.i, n: it.heads.length }); }
+						if (label != null) { texts.push({ x: cxm, s: label, i: numOf(pt, it) }); } // NOTATE patch 12
+						if (spec.names && it.heads) { names.push({ x: cxm, s: it.heads.map(function (h) { return M.pretty(h.p); }).reverse().join('\n'), i: numOf(pt, it), n: it.heads.length }); }
 						if (tabStrings && it.spots) {
 							var tiedIn = pt.items[it.i - 1] && pt.items[it.i - 1].tie;
 							it.spots.forEach(function (s) { if (s) { frets.push({ x: cxm, s: s, i: it.i, tied: tiedIn, ghost: !!it.ghost }); } });
@@ -548,7 +565,7 @@
 							});
 						}
 						var yTop = it.heads ? stepY(pt, it.hi) : midY;
-						notes.push({ i: it.i, x: cxm, y: yTop, bar: it.bar, t: it.gt, beats: it.beats, rest: !!it.rest, slash: !!it.slash,
+						notes.push({ i: numOf(pt, it), x: cxm, y: yTop, bar: it.bar, t: it.gt, beats: it.beats, rest: !!it.rest, slash: !!it.slash,
 							pitches: it.heads ? it.heads.map(function (h) { return h.p; }) : [], tie: !!it.tie,
 							string: it.spots && it.spots[0] ? it.spots[0].s : null, fret: it.spots && it.spots[0] ? it.spots[0].f : null });
 					}
@@ -664,6 +681,42 @@
 					var hn = (w.cresc ? w.cont : w.open) ? h * 0.4 : 0;
 					ink.add('<path d="M' + r1(wide) + ' ' + r1(wy - h) + 'L' + r1(narrow) + ' ' + r1(wy - hn) + 'M' + r1(narrow) + ' ' + r1(wy + hn) + 'L' + r1(wide) + ' ' + r1(wy + h) + '" stroke="' + INK + '" stroke-width="2.4" fill="none"/>', wy - h, wy + h);
 				});
+			}
+			if (spec.figures) { // NOTATE patch 13: figured bass
+				var figs = [];
+				barList.forEach(function (k, j) {
+					if (pt.bars[k].simile) { return; }
+					pt.bars[k].items.forEach(function (it, q) {
+						if (it.i < 0 || it.hidden || it.x == null) { return; }
+						var fl = spec.figures[numOf(pt, it)]; if (!fl) { return; }
+						var nextIt = pt.bars[k].items[q + 1], xEnd = nextIt && nextIt.x != null ? nextIt.x : barX[j].x1 - 1.2 * SP;
+						fl.forEach(function (f) {
+							var x = it.x;
+							if (f.t) { var col = colAt(cols[k], it.t + f.t); x = col ? col.x : it.x + (xEnd - it.x) * f.t / Math.max(0.01, it.beats || 1); }
+							figs.push({ x: x + HEAD / 2, lines: f.lines, i: numOf(pt, it) });
+						});
+					});
+				});
+				if (figs.length) {
+					var fy = Math.max(y + 1.9 * SP, ink.hi + 1.7 * SP), maxL = 1;
+					figs.forEach(function (f) {
+						f.lines.forEach(function (ln, q) { ink.add(txt(f.x, fy + q * 25 + (/^[#bn]$/.test(ln) ? 3 : 0), figSigns(ln), ' text-anchor="middle" font-size="' + (/^[#bn]$/.test(ln) ? 36 : 25) + '" font-weight="600" data-fig="' + f.i + '" style="font-family:' + BODY + '"'), fy - 20, fy + q * 25 + 5); }); // a lone sign drawn larger, as engravers do
+						maxL = Math.max(maxL, f.lines.length);
+					});
+					y = fy + (maxL - 1) * 25;
+				}
+			}
+			if (spec.under) { // NOTATE patch 13: what each note could carry (the partimento's options), in grey under it
+				var unders = [];
+				barList.forEach(function (k) { pt.bars[k].items.forEach(function (it) { if (it.i >= 0 && !it.hidden && it.x != null && spec.under[numOf(pt, it)]) { unders.push({ x: it.x + HEAD / 2, lines: spec.under[numOf(pt, it)] }); } }); });
+				if (unders.length) {
+					var uy = Math.max(y + 1.9 * SP, ink.hi + 1.6 * SP), maxU = 1;
+					unders.forEach(function (u) {
+						u.lines.forEach(function (ln, q) { ink.add(txt(u.x, uy + q * 27, ln, ' text-anchor="middle" font-size="23" font-weight="600" fill="' + MUTED + '" style="font-family:' + BODY + '"'), uy - 20, uy + q * 27 + 5); });
+						maxU = Math.max(maxU, u.lines.length);
+					});
+					y = uy + (maxU - 1) * 27;
+				}
 			}
 			if (texts.length) {
 				y = Math.max(y + 1.6 * SP, ink.hi + 1.3 * SP);
@@ -813,6 +866,7 @@
 		}
 
 		function drawItem(pt, it, ink, bar, cols, barX) {
+			if (it.rest && pt.silent && pt.silent.indexOf(it.bar) >= 0) { return; } // NOTATE patch 12: a staff's first voice silent where its second sounds
 			var cls = isMainPart(pt) && spec.mark && spec.mark[it.i] ? ' class="is-' + spec.mark[it.i] + '"' : '';
 			var g = '', x = it.x, midY = 2 * SP, lo = midY, hi = midY;
 			if (it.rest) {
@@ -901,15 +955,17 @@
 				g += glyph('fermataAbove', fx, top);
 				lo = Math.min(lo, top - 1.2 * SP);
 			}
-			if (isMainPart(pt) && !it.rest && (spec.fingers || spec.stringNums)) { // NOTATE patch 9
+			var fi = numOf(pt, it); // NOTATE patch 12
+			if ((isMainPart(pt) || (grand && spec.voices && !pt.overlay)) && !it.rest && (spec.fingers || spec.stringNums)) { // NOTATE patches 9 and 12
 				var fy = Math.min(lo, it.stemTip != null ? it.stemTip : lo, 0.6 * SP) - 0.45 * SP, fcx = x + (it.dur === 'w' ? HEADW : HEAD) / 2;
-				if (spec.fingers && spec.fingers[it.i] != null) { g += txt(fcx, fy, String(spec.fingers[it.i]), ' text-anchor="middle" font-size="22" font-weight="700" fill="' + ACCENT + '" style="font-family:' + BODY + '"'); lo = Math.min(lo, fy - 18); fy -= 0.95 * SP; }
-				if (spec.stringNums && spec.stringNums[it.i] != null) { g += '<circle cx="' + r1(fcx) + '" cy="' + r1(fy - 7) + '" r="13" fill="none" stroke="' + INK + '" stroke-width="2"/>' + txt(fcx, fy, String(spec.stringNums[it.i]), ' text-anchor="middle" font-size="19" font-weight="700" style="font-family:' + BODY + '"'); lo = Math.min(lo, fy - 21); }
+				if (spec.fingers && spec.fingers[fi] != null) { g += txt(fcx, fy, String(spec.fingers[fi]), ' text-anchor="middle" font-size="22" font-weight="700" fill="' + ACCENT + '" style="font-family:' + BODY + '"'); lo = Math.min(lo, fy - 18); fy -= 0.95 * SP; }
+				if (spec.stringNums && spec.stringNums[fi] != null) { g += '<circle cx="' + r1(fcx) + '" cy="' + r1(fy - 7) + '" r="13" fill="none" stroke="' + INK + '" stroke-width="2"/>' + txt(fcx, fy, String(spec.stringNums[fi]), ' text-anchor="middle" font-size="19" font-weight="700" style="font-family:' + BODY + '"'); lo = Math.min(lo, fy - 21); }
 			}
-			ink.add('<g data-i="' + (pt.voice === 2 ? 100000 + it.i : it.i) + '"' + cls + '>' + g + '</g>', lo, hi); // NOTATE patch 11
+			ink.add('<g data-i="' + numOf(pt, it) + '"' + cls + '>' + g + '</g>', lo, hi); // NOTATE patches 11 and 12
 		}
 
 		function isMainPart(pt) { return pt === main; }
+		function numOf(pt, it) { return (pt.num != null ? pt.num : pt.voice === 2 ? 100000 : 0) + it.i; } // NOTATE patch 12: an item's number
 
 		function drawCurves(pt, barList, ink, right, barX) {
 			var here = {};
