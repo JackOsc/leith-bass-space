@@ -1,3 +1,5 @@
+> **Archived, 4 December 2026.** Everything here has moved to [LOSTOSC-Studio/websites](https://github.com/LOSTOSC-Studio/websites): the plugin and theme in `plugins/leithbass-members/` and `themes/leithbass-theme/`, NOTATE and its scanner in `plugins/leithbass-members/assets/notate/`, and the tests, tools and worksheet skill in `plugins/leithbass-members/dev/`. Don't use this copy.
+
 # Leith Bass Space
 
 The code behind leithbass.space, Jack Elliot's bass teaching site in Leith, Edinburgh.
